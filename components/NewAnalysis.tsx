@@ -28,6 +28,7 @@ export function NewAnalysis() {
   const [years, setYears] = useState<Opt[]>([]);
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
+  const [modelText, setModelText] = useState("");
   const [year, setYear] = useState("");
   const [budget, setBudget] = useState("80000");
   const [steps, setSteps] = useState<Step[]>([]);
@@ -47,6 +48,7 @@ export function NewAnalysis() {
     setModels([]);
     setYears([]);
     setModel("");
+    setModelText("");
     setYear("");
     if (!code) return;
     try {
@@ -57,14 +59,16 @@ export function NewAnalysis() {
     }
   }
 
-  async function pickModel(code: string) {
-    setModel(code);
+  /** Só carrega os anos quando o texto bate exatamente com um modelo da FIPE. */
+  async function resolveModel(text: string) {
+    const found = models.find((m) => m.nome === text);
+    setModel(found?.codigo ?? "");
     setYears([]);
     setYear("");
-    if (!code || !brand) return;
+    if (!found || !brand) return;
     try {
-      const data = await fetch(`/api/fipe?kind=years&brand=${brand}&model=${code}`).then((r) =>
-        r.json(),
+      const data = await fetch(`/api/fipe?kind=years&brand=${brand}&model=${found.codigo}`).then(
+        (r) => r.json(),
       );
       setYears(data);
     } catch {
@@ -74,10 +78,14 @@ export function NewAnalysis() {
 
   async function start() {
     const brandOpt = brands?.find((b) => b.codigo === brand);
-    const modelOpt = models.find((m) => m.codigo === model);
+    const typed = modelText.trim().toLocaleLowerCase("pt-BR");
+    // Aceita o valor escolhido na lista ou o nome digitado por completo.
+    const modelOpt = models.find(
+      (m) => m.codigo === model || m.nome.toLocaleLowerCase("pt-BR") === typed,
+    );
     const yearOpt = years.find((y) => y.codigo === year);
     if (!brandOpt || !modelOpt || !yearOpt) {
-      setError("Escolha marca, modelo e ano");
+      setError("Escolha marca, um modelo da lista e ano");
       return;
     }
     const yearNum = year === "32000" ? new Date().getFullYear() : Number(year.split("-")[0]);
@@ -184,19 +192,24 @@ export function NewAnalysis() {
               <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
                 modelo
               </span>
-              <select
+              <input
                 className="field"
-                value={model}
+                list="carai-modelos"
+                autoComplete="off"
+                value={modelText}
                 disabled={!models.length}
-                onChange={(e) => pickModel(e.target.value)}
-              >
-                <option value="">—</option>
+                placeholder={models.length ? "digite para filtrar…" : "escolha a marca primeiro"}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  setModelText(text);
+                  void resolveModel(text);
+                }}
+              />
+              <datalist id="carai-modelos">
                 {models.map((m) => (
-                  <option key={m.codigo} value={m.codigo}>
-                    {m.nome}
-                  </option>
+                  <option key={m.codigo} value={m.nome} />
                 ))}
-              </select>
+              </datalist>
             </label>
 
             <label className="block">
