@@ -15,6 +15,7 @@ import {
   priceCondition,
   priceFromSnippet,
   rateWindow,
+  searchYear,
   shortCarName,
 } from "./pure.ts";
 import { cleanWeights, offerMedian } from "./ranking.ts";
@@ -127,6 +128,11 @@ test("mediana aceita manual sem URL, ignora leilão e preço fora da FIPE", () =
     50_000,
   );
   assert.equal(offerMedian([{ price: 48_000 }, { price: 52_000 }], fipe), 50_000);
+});
+
+test("busca usa ano mínimo quando o ano exato não importa", () => {
+  assert.equal(searchYear(2021), "2021");
+  assert.equal(searchYear(2016, 2016), "2016 ou mais novo");
 });
 
 test("nome curto remove ruído da FIPE e mantém motor e câmbio", () => {

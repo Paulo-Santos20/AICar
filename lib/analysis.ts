@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "./db";
 import { price as fipePrice } from "./fipe";
 import { extractJson, gemini, groq, KeyError } from "./llm";
-import { canonicalUrl } from "./pure";
+import { canonicalUrl, searchYear } from "./pure";
 import { webSearch, type SearchHit } from "./search";
 import { reviewPrompt, researchPrompt, type CarInput } from "./prompts";
 import { clamp, cleanWeights, median } from "./ranking";
@@ -17,6 +17,7 @@ export type ProgressEvent =
 export type AnalysisInput = {
   car: CarInput & { fipeCode?: string | null };
   fipe?: { brand: string; model: string; year: string } | null;
+  minYear?: number;
   budget: number;
   weights?: Record<string, number>;
 };
@@ -188,9 +189,13 @@ export async function runAnalysis(
     // 02 · Busca na web (Tavily)
     emit({ type: "step", step: "busca", status: "start" });
     const tSearch = Date.now();
+    const yearHint = searchYear(car.year, input.minYear);
+    const yearRule = input.minYear
+      ? `\n\nANO MÍNIMO: use somente veículos ${input.minYear} ou mais novos.`
+      : "";
     const queries = [
-      `${car.brand} ${car.model} ${car.year} preço usado à venda anúncio`,
-      `${car.brand} ${car.model} ${car.year} problemas manutenção consumo confiabilidade`,
+      `${car.brand} ${car.model} ${yearHint} preço usado à venda anúncio`,
+      `${car.brand} ${car.model} ${yearHint} problemas manutenção consumo confiabilidade`,
     ];
     const found = await Promise.allSettled(queries.map((q) => webSearch(q, 6)));
     const seenUrl = new Set<string>();
@@ -233,7 +238,7 @@ export async function runAnalysis(
     // 03 · Gemini estrutura
     emit({ type: "step", step: "gemini", status: "start" });
     const tGemini = Date.now();
-    const g = await gemini(researchPrompt(car, input.budget, fipe, hits));
+    const g = await gemini(researchPrompt(car, input.budget, fipe, hits) + yearRule);
     await d.insert(runs).values({
       analysisId,
       provider: "gemini",
@@ -260,7 +265,7 @@ export async function runAnalysis(
     emit({ type: "step", step: "groq", status: "start" });
     const tGroq = Date.now();
     try {
-      const r = await groq(reviewPrompt(car, input.budget, parsed.data));
+      const r = await groq(reviewPrompt(car, input.budget, parsed.data) + yearRule);
       const review = ResearchSchema.safeParse(extractJson<unknown>(r.text));
       if (review.success) {
         criteria = mergeScores(criteria, normalizeCriteria(review.data));

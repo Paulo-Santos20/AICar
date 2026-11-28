@@ -23,6 +23,7 @@ export type AnalysisJobPayload = {
     fipeCode?: string | null;
   };
   fipe?: { brand: string; model: string; year: string } | null;
+  minYear?: number;
   budget: number;
   weights?: Weights;
 };

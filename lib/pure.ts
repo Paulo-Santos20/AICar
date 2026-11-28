@@ -1,5 +1,10 @@
 /** Helpers puros, sem imports de DB/bundler — rodam no Node `--test` direto. */
 
+/** Ano literal na busca comum; "2016 ou mais novo" quando só há ano mínimo. */
+export function searchYear(year: number, minYear?: number) {
+  return minYear ? `${minYear} ou mais novo` : String(year);
+}
+
 export const RATE_WINDOW_MS = 10 * 60_000;
 export const RATE_MAX = 3;
 
