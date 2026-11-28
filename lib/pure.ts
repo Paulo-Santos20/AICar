@@ -1,5 +1,14 @@
 /** Helpers puros, sem imports de DB/bundler — rodam no Node `--test` direto. */
 
+export const RATE_WINDOW_MS = 10 * 60_000;
+export const RATE_MAX = 3;
+
+/** Decide se `count` carros cabem na janela; o que sobra vai para a fila. */
+export function rateWindow(hits: number[], count: number, now = Date.now()) {
+  const recent = hits.filter((t) => now - t < RATE_WINDOW_MS);
+  return { recent, allowed: recent.length + count <= RATE_MAX };
+}
+
 /** Compara links ignorando barra final, query e hash — o modelo copia com variações. */
 export function canonicalUrl(value: string | null): string | null {
   if (!value) return null;

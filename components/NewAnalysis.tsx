@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { buildCarPayloads, type PickedCar } from "@/lib/pure";
 
@@ -10,7 +11,8 @@ type Picked = PickedCar;
 type Step = { key: string; label: string; status: string; detail?: string };
 type StreamEvent =
   | { type: "step"; step: string; status: string; detail?: string; carIndex: number }
-  | { type: "done"; analysisIds: number[] }
+  | { type: "queued"; carIndex: number; queueId: number; scheduledAt: string }
+  | { type: "done"; analysisIds: number[]; queuedIds: number[] }
   | { type: "error"; message: string; carIndex?: number };
 
 const MAX_CARS = 3;
@@ -45,6 +47,7 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   const [picked, setPicked] = useState<Picked[]>([]);
   const [budget, setBudget] = useState("80000");
   const [steps, setSteps] = useState<Step[]>([]);
+  const [scheduled, setScheduled] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,6 +135,7 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
     setBusy(true);
     setError(null);
     setSteps([]);
+    setScheduled(0);
 
     try {
       const res = await fetch("/api/analyses", {
@@ -174,12 +178,18 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
               },
             ]);
           }
+          if (event.type === "queued") {
+            setScheduled((n) => n + 1);
+          }
           if (event.type === "error") {
             const n = event.carIndex == null ? "" : `${event.carIndex + 1} · `;
             throw new Error(`${n}${event.message}`);
           }
           if (event.type === "done") {
-            if (event.analysisIds.length === 1) {
+            if (event.queuedIds.length) {
+              router.refresh();
+              router.push("/acompanhamento");
+            } else if (event.analysisIds.length === 1) {
               router.push(`/analise/${event.analysisIds[0]}`);
             } else {
               router.refresh();
@@ -349,6 +359,15 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
                 </li>
               ))}
             </ul>
+          )}
+
+          {scheduled > 0 && (
+            <p className="mt-4 border-l-2 border-warn pl-3 font-mono text-[11px] text-warn">
+              {scheduled} análise(s) agendada(s) — a busca continua sozinha em até 10 min.{" "}
+              <Link className="underline" href="/acompanhamento">
+                acompanhar na fila
+              </Link>
+            </p>
           )}
 
           {error && (

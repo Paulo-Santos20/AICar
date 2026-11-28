@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readKeys } from "./env.ts";
-import { buildCarPayloads, canonicalUrl, extractJson, normalizeFipe } from "./pure.ts";
+import {
+  buildCarPayloads,
+  canonicalUrl,
+  extractJson,
+  normalizeFipe,
+  rateWindow,
+} from "./pure.ts";
 import { cleanWeights } from "./ranking.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
@@ -57,6 +63,13 @@ test("lote envia carro achatado, sem wrapper que cause 400", () => {
   assert.equal(job.year, 2021);
   assert.equal(job.fuel, "Flex");
   assert.deepEqual(job.fipe, { brand: "23", model: "8988", year: "2021-5" });
+});
+
+test("4º carro na janela cai na fila em vez de virar 429", () => {
+  const t = 1_000_000;
+  assert.equal(rateWindow([t, t, t], 1, t + 1000).allowed, false);
+  assert.equal(rateWindow([t, t], 1, t + 1000).allowed, true);
+  assert.equal(rateWindow([t, t, t], 1, t + 11 * 60_000).allowed, true);
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

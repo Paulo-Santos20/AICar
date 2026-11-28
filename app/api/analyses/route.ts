@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { runAnalysis, type ProgressEvent } from "@/lib/analysis";
+import { enqueue } from "@/lib/queue";
+import { RATE_MAX, RATE_WINDOW_MS, rateWindow } from "@/lib/pure";
 import { CRITERION_IDS } from "@/lib/ranking";
 
 export const maxDuration = 60;
-const MAX_CARS = 3; // mesmo teto do rate limit abaixo
+const MAX_CARS = RATE_MAX;
 
 const Car = z.object({
   brand: z.string().min(1).max(80),
@@ -28,22 +30,19 @@ const Body = z.object({
 
 type StreamEvent =
   | (ProgressEvent & { carIndex: number })
-  | { type: "done"; analysisIds: number[] }
+  | { type: "queued"; carIndex: number; queueId: number; scheduledAt: string }
+  | { type: "done"; analysisIds: number[]; queuedIds: number[] }
   | { type: "error"; message: string; carIndex?: number };
 
 // ponytail: contador por instância, não compartilhado entre cold starts.
 // Trocar por contagem no Neon/Redis se o app virar multiusuário de verdade.
 const hits = new Map<string, number[]>();
-function allow(ip: string, count: number) {
+function allow(ip: string) {
   const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
-  if (recent.length + count > 3) {
-    hits.set(ip, recent);
-    return false;
-  }
-  for (let i = 0; i < count; i++) recent.push(now);
+  const { recent, allowed } = rateWindow(hits.get(ip) ?? [], 1, now);
+  recent.push(now); // agendado também conta como análise pedida
   hits.set(ip, recent);
-  return true;
+  return allowed;
 }
 
 export async function POST(request: Request) {
@@ -55,9 +54,6 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  if (!allow(ip, parsed.data.cars.length)) {
-    return Response.json({ error: "Muitas análises em 10 minutos" }, { status: 429 });
-  }
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -66,27 +62,39 @@ export async function POST(request: Request) {
         controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       };
       const ids: number[] = [];
+      const queuedIds: number[] = [];
+
+      const jobs = parsed.data.cars.map((job) => ({
+        car: job,
+        fipe: job.fipe,
+        budget: parsed.data.budget,
+        weights: parsed.data.weights,
+      }));
+
       try {
-        // Em paralelo: cada análise aluga sua própria chave por provedor (SKIP LOCKED)
-        // e o lote inteiro cabe no limite de 60 s da função.
+        // Sem slot agora? Enfileira e avisa o cliente em vez de devolver 429.
+        // Em paralelo, cada análise aluga sua própria chave por provedor.
         const results = await Promise.allSettled(
-          parsed.data.cars.map((job, i) =>
-            runAnalysis(
-              {
-                car: job,
-                fipe: job.fipe,
-                budget: parsed.data.budget,
-                weights: parsed.data.weights,
-              },
-              (event) => {
-                if (event.type === "done") {
-                  ids[i] = event.analysisId;
-                  return;
-                }
-                send({ ...event, carIndex: i });
-              },
-            ),
-          ),
+          jobs.map(async (input, i) => {
+            if (!allow(ip)) {
+              const queueId = await enqueue(ip, input);
+              queuedIds[i] = queueId;
+              send({
+                type: "queued",
+                carIndex: i,
+                queueId,
+                scheduledAt: new Date(Date.now() + RATE_WINDOW_MS).toISOString(),
+              });
+              return;
+            }
+            await runAnalysis(input, (event) => {
+              if (event.type === "done") {
+                ids[i] = event.analysisId;
+                return;
+              }
+              send({ ...event, carIndex: i });
+            });
+          }),
         );
         results.forEach((r, i) => {
           if (r.status === "rejected") {
@@ -97,7 +105,7 @@ export async function POST(request: Request) {
             });
           }
         });
-        send({ type: "done", analysisIds: ids.filter((id) => id > 0) });
+        send({ type: "done", analysisIds: ids.filter((id) => id > 0), queuedIds: queuedIds.filter(Boolean) });
       } finally {
         controller.close();
       }

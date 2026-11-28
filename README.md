@@ -59,6 +59,11 @@ O ranking recalcula no cliente ao mover os pesos — não refaz chamada de IA.
   fica aberto no dev. Em produção, **defina**; é uma senha única, não por usuário.
 - `POST /api/analyses` aceita no máximo 3 análises por IP a cada 10 min,
   contando cada carro do lote (contador em memória por instância — reinicia no cold start).
+  O que excede **não dá erro**: entra na tabela `analysis_queue` com `scheduled_at = +10 min`
+  e aparece em `/acompanhamento`. O workflow `.github/workflows/fila.yml` chama
+  `POST /api/cron/process` a cada 10 min (3 itens por execução, `SKIP LOCKED`).
+  Defina `CRON_SECRET` na Vercel e como secret de mesmo nome no GitHub; sem ele o
+  endpoint do cron responde 401 e a fila não andará.
 
 ## Scripts
 

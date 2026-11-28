@@ -13,6 +13,19 @@ import {
 } from "drizzle-orm/pg-core";
 
 export type Weights = Record<string, number>;
+export type QueuedPayload = {
+  car: {
+    brand: string;
+    model: string;
+    year: number;
+    version?: string | null;
+    fuel?: string | null;
+    fipeCode?: string | null;
+  };
+  fipe?: { brand: string; model: string; year: string } | null;
+  budget: number;
+  weights?: Weights;
+};
 export type Completeness = {
   criteria: string;
   offers: string;
@@ -117,6 +130,18 @@ export const runs = pgTable("runs", {
   errorCode: text("error_code"),
   attempts: integer("attempts").notNull().default(1),
   detail: text("detail"),
+});
+
+export const analysisQueue = pgTable("analysis_queue", {
+  id: serial("id").primaryKey(),
+  ip: text("ip").notNull(),
+  payload: jsonb("payload").$type<QueuedPayload>().notNull(),
+  status: text("status").notNull().default("pending"), // pending | running | done | failed
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  analysisId: integer("analysis_id"),
+  error: text("error"),
 });
 
 export type Car = typeof cars.$inferSelect;
