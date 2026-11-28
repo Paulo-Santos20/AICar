@@ -3,7 +3,7 @@ import { addOffer } from "@/app/actions";
 import { NewAnalysis } from "@/components/NewAnalysis";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR } from "@/lib/format";
-import { completionPercent, MILEAGE_BANDS, shortCarName } from "@/lib/pure";
+import { completionPercent, MILEAGE_BANDS, OFFER_STATES, shortCarName } from "@/lib/pure";
 import {
   analyzedCars,
   groupAnalyzedCars,
@@ -79,6 +79,18 @@ export default async function Home() {
               {MILEAGE_BANDS.map((b) => (
                 <option key={b.value} value={b.value}>
                   {b.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-[130px] flex-1">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+              estado
+            </span>
+            <select className="field" name="estado" defaultValue="">
+              {OFFER_STATES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
                 </option>
               ))}
             </select>

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { addOffer } from "@/app/actions";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR, dateTimeBR } from "@/lib/format";
-import { MILEAGE_BANDS, mileageBandLabel } from "@/lib/pure";
+import { MILEAGE_BANDS, mileageBandLabel, OFFER_STATES } from "@/lib/pure";
 import { getAnalysis } from "@/lib/queries";
 import { CRITERIA } from "@/lib/ranking";
 
@@ -177,15 +177,19 @@ export default async function AnalysisPage({
                     <td className="max-w-[420px] py-2 pr-3">
                       <span className="line-clamp-2">{offer.title}</span>
                       <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.08em] text-ink-2">
-                        {mileageBandLabel(offer.mileageBand) ?? offer.condition ?? "condição n/d"}
-                        {offer.mileageKm != null
-                          ? ` · ${offer.mileageKm.toLocaleString("pt-BR")} km`
-                          : offer.mileageBand
-                            ? ""
-                            : " · km n/d"}
+                        {mileageBandLabel(offer.mileageBand) ??
+                          (offer.mileageKm != null
+                            ? `${offer.mileageKm.toLocaleString("pt-BR")} km`
+                            : "km n/d")}
+                        {" · "}
+                        {offer.condition ?? "estado n/d"}
                         {offer.promotion && " · promoção"}
                         {offer.auction && (
-                          <span className="text-warn"> · leilão (fora da mediana)</span>
+                          <span className="text-warn">
+                            {offer.condition === "leilão"
+                              ? " · (fora da mediana)"
+                              : " · leilão (fora da mediana)"}
+                          </span>
                         )}
                       </span>
                     </td>
@@ -216,7 +220,7 @@ export default async function AnalysisPage({
           </div>
         )}
 
-        <form action={addOffer} className="mt-6 grid gap-2 border border-rule bg-[#fbf9f4] p-4 sm:grid-cols-[1fr_140px_1fr_160px_auto]">
+        <form action={addOffer} className="mt-6 grid gap-2 border border-rule bg-[#fbf9f4] p-4 sm:grid-cols-[1fr_130px_160px_130px_1fr_auto]">
           <input type="hidden" name="analysisId" value={analysis.id} />
           <input className="field" name="title" placeholder="anúncio / referência" required />
           <input className="field" name="price" placeholder="preço R$" inputMode="numeric" />
@@ -225,6 +229,13 @@ export default async function AnalysisPage({
             {MILEAGE_BANDS.map((b) => (
               <option key={b.value} value={b.value}>
                 {b.label}
+              </option>
+            ))}
+          </select>
+          <select className="field" name="estado" defaultValue="">
+            {OFFER_STATES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
               </option>
             ))}
           </select>

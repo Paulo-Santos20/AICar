@@ -12,6 +12,7 @@ import {
   mileageBandLabel,
   mileageFromText,
   normalizeFipe,
+  offerState,
   plausiblePrice,
   priceCondition,
   priceFromSnippet,
@@ -107,10 +108,13 @@ test("km, leilão e promoção são lidos do anúncio", () => {
   assert.equal(isPromotion("anúncio da loja"), false);
 });
 
-test("faixa de km escolhida no formulário tem rótulo conhecido", () => {
+test("faixa de km e estado são campos independentes", () => {
   assert.equal(mileageBandLabel("zero"), "0 km");
   assert.equal(mileageBandLabel("media"), "média monta (30 a 80 mil km)");
   assert.equal(mileageBandLabel("inexistente"), null);
+  assert.deepEqual(offerState("usado"), { condition: "usado", auction: false });
+  assert.deepEqual(offerState("leilao"), { condition: "leilão", auction: true });
+  assert.deepEqual(offerState(null), { condition: null, auction: false });
 });
 
 test("completude vira porcentagem a partir de n/n", () => {

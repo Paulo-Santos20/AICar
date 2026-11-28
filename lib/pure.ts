@@ -67,6 +67,26 @@ export function mileageBandLabel(value: string | null | undefined) {
   return MILEAGE_BANDS.find((b) => b.value === value)?.label ?? null;
 }
 
+/** Estado é independente da quilometragem: leilão vira flag, não condição. */
+export const OFFER_STATES = [
+  { value: "", label: "estado n/d" },
+  { value: "novo", label: "novo" },
+  { value: "seminovo", label: "seminovo" },
+  { value: "usado", label: "usado" },
+  { value: "leilao", label: "leilão" },
+] as const;
+
+export function offerState(value: string | null | undefined): {
+  condition: CarCondition | "leilão" | null;
+  auction: boolean;
+} {
+  if (value === "novo" || value === "seminovo" || value === "usado") {
+    return { condition: value, auction: false };
+  }
+  if (value === "leilao") return { condition: "leilão", auction: true };
+  return { condition: null, auction: false };
+}
+
 /** Leilão/salvado não é comparável por preço — sinaliza, mas fica fora da mediana. */
 export function isAuction(text: string) {
   return /leil[aã]o|arrematad|lance|lote|salvad|sucata|recuper[aá]vel/i.test(text);
