@@ -1,0 +1,106 @@
+import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
+import { analyzedCars, getAnalysis } from "@/lib/queries";
+
+export const dynamic = "force-dynamic";
+
+type Params = { a?: string | string[]; b?: string | string[] };
+
+function one(value: string | string[] | undefined) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): CompareCar {
+  const meta = (row.analysis.meta ?? {}) as { summary?: string; review?: string };
+  return {
+    id: row.analysis.id,
+    brand: row.car.brand,
+    model: row.car.model,
+    year: row.car.year,
+    fuel: row.car.fuel,
+    budget: row.analysis.budget,
+    fipePrice: row.analysis.fipePrice,
+    marketMedian: row.analysis.marketMedian,
+    price: row.price,
+    scores: row.scoreMap,
+    rationale: Object.fromEntries(
+      row.scores.map((s) => [
+        s.criterion,
+        { text: s.rationale ?? "", confidence: s.confidence ?? null },
+      ]),
+    ),
+    summary: meta.summary ?? "",
+    review: meta.review ?? "",
+    offers: row.offers.slice(0, 5).map((o) => ({
+      title: o.title,
+      price: o.price,
+      url: o.url,
+      source: o.source,
+      capturedAt: o.capturedAt.toISOString(),
+    })),
+    createdAt: row.analysis.createdAt.toISOString(),
+  };
+}
+
+export default async function ComparePage({ searchParams }: { searchParams: Promise<Params> }) {
+  const { a, b } = await searchParams;
+  const idA = one(a);
+  const idB = one(b);
+
+  let options: { id: number; label: string }[] = [];
+  let pair: [CompareCar, CompareCar] | null = null;
+  let dbError: string | null = null;
+
+  try {
+    const rows = (await analyzedCars()).filter(
+      (r) => r.analysis.status === "complete" || r.analysis.status === "partial",
+    );
+    options = rows.map((r) => ({
+      id: r.analysis.id,
+      label: `${r.car.brand} ${r.car.model} ${r.car.year}`,
+    }));
+  } catch (err) {
+    dbError = (err as Error).message;
+  }
+
+  const allowed = new Set(options.map((o) => o.id));
+  const validA = idA && allowed.has(idA) ? idA : null;
+  const validB = idB && allowed.has(idB) ? idB : null;
+
+  if (validA && validB && validA !== validB) {
+    try {
+      const [left, right] = await Promise.all([getAnalysis(validA), getAnalysis(validB)]);
+      if (left && right) pair = [toCompare(left), toCompare(right)];
+    } catch {
+      pair = null;
+    }
+  }
+
+  return (
+    <div className="patio min-h-[calc(100dvh-8rem)] text-paper-night">
+      <div className="mx-auto w-full max-w-6xl px-5 pt-10">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-paper-night/30 pb-3">
+          <h1 className="font-display text-5xl uppercase leading-none tracking-tight">
+            Comparativo
+          </h1>
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-paper-night/60">
+            duas fichas · números e justificativas lado a lado
+          </p>
+        </div>
+
+        {dbError && (
+          <p className="mt-6 border border-accent/60 px-3 py-2 font-mono text-[11px] text-accent">
+            banco indisponível: {dbError}
+          </p>
+        )}
+
+        <CompareBoard
+          options={options}
+          selected={{ a: validA ? String(validA) : "", b: validB ? String(validB) : "" }}
+          pair={pair}
+        />
+      </div>
+    </div>
+  );
+}

@@ -54,6 +54,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/ranking" className="hover:text-accent">
                 ranking
               </Link>
+              <Link href="/comparativo" className="hover:text-accent">
+                comparar
+              </Link>
               <Link href="/acompanhamento" className="hover:text-accent">
                 execução
               </Link>
