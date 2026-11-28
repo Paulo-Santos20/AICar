@@ -1,16 +1,42 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "./db";
-import { priceCondition, priceFromSnippet, plausiblePrice, canonicalUrl } from "./pure";
+import { brl } from "./format";
+import {
+  canonicalUrl,
+  isAuction,
+  isPromotion,
+  mileageFromText,
+  plausiblePrice,
+  priceCondition,
+  priceFromSnippet,
+  type CarCondition,
+} from "./pure";
 import { median } from "./ranking";
 import { claimJobs, enqueuePriceRetry, finishJob } from "./queue";
-import { webSearch } from "./search";
+import { webSearch, type SearchHit } from "./search";
 import { analysisQueue, analyses, cars, offers as offersTable, runs } from "./schema";
 
 const MAX_RETRIES = 3;
+// `prefer` traz resultados mesmo com nome longo de modelo; o filtro de host abaixo
+// garante que só estes domínios entrem (modo `restrict` devolve 0 com a mesma query).
+const DOMAINS = ["olx.com.br", "webmotors.com.br", "vrcatalogo.com.br", "vrveiculos.com.br"];
+// Tavily perde resultados com lista longa de cidades; giramos groups curtos por hora.
+const AREAS = [
+  "Recife, Olinda e Jaboatão",
+  "Jaboatão, Paulista e Camaragibe",
+  "Abreu e Lima, Igarassu e Recife",
+  "Vitória de Santo Antão, Cabo de Santo Agostinho e Recife",
+];
+const SEARCHES: { term: string; condition: CarCondition }[] = [
+  { term: "usado", condition: "usado" },
+  { term: "seminovo", condition: "seminovo" },
+  { term: "zero km", condition: "novo" },
+];
 
 /**
- * Uma verificação de preço: busca no Tavily, extrai R$ dos trechos e troca as
- * ofertas não-FIPE da análise. Usada pelo job horário e pelo retry da fila.
+ * Uma verificação de preço: três buscas Tavily (usado, seminovo e 0 km) nos
+ * sites pedidos, região de Recife, trocando as ofertas não-FIPE da análise.
+ * Leilões são guardados como informação, mas ficam fora da mediana.
  */
 export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
   const [row] = await db()
@@ -22,36 +48,75 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
   if (!row) throw new Error("análise não encontrada");
 
   try {
-    const wanted = new Date().getUTCHours() % 2 === 0 ? "usado" : "novo";
-    const query = `${row.c.brand} ${row.c.model} ${row.c.year} ${wanted} preço anúncio loja`;
-    const hits = await webSearch(query, 8);
+    const errors: unknown[] = [];
+    const area = AREAS[new Date().getUTCHours() % AREAS.length];
+    const groups = await Promise.all(
+      SEARCHES.map(async ({ term, condition }) => {
+        const query = `${row.c.brand} ${row.c.model} ${row.c.year} ${term} preço anúncio loja ${area}`;
+        try {
+          return {
+            condition,
+            hits: await webSearch(query, 8, {
+              domains: DOMAINS,
+              country: "brazil",
+              maxAgeHours: 24,
+              rawContent: true,
+            }),
+          };
+        } catch (err) {
+          errors.push(err);
+          return { condition, hits: [] as SearchHit[] };
+        }
+      }),
+    );
 
     const seen = new Set<string>();
     const fresh: (typeof offersTable.$inferInsert)[] = [];
-    for (const hit of hits) {
-      const url = canonicalUrl(hit.url);
-      if (!url || seen.has(url)) continue;
-      // Tabela FIPE é referência, não anúncio de loja.
-      if (/tabela-fipe|fipe\./i.test(url)) continue;
-      const text = `${hit.title} ${hit.content}`;
-      const price = priceFromSnippet(text);
-      if (!plausiblePrice(price, row.a.fipePrice)) continue;
-      seen.add(url);
-      fresh.push({
-        analysisId,
-        title: hit.title.slice(0, 180) || `Anúncio ${wanted}`,
-        price,
-        url: hit.url,
-        source: `tavily:${priceCondition(text, wanted)}`,
-        kind: "grounding",
-        verified: true,
-        capturedAt: new Date(),
-      });
+    const modelKey = row.c.model.split(" ")[0].toLowerCase();
+    for (const group of groups) {
+      let picked = 0;
+      for (const hit of group.hits) {
+        if (picked >= 4) break; // 4 por condição: nenhuma das três domina a mediana.
+        const url = canonicalUrl(hit.url);
+        if (!url || seen.has(url)) continue;
+        if (!DOMAINS.some((d) => new URL(url).hostname.endsWith(d))) continue;
+        // Tabela FIPE é referência, não anúncio de loja.
+        if (/tabela-fipe|fipe\./i.test(url)) continue;
+        const text = `${hit.title} ${hit.content}`;
+        if (!text.toLowerCase().includes(modelKey)) continue;
+        const price = priceFromSnippet(text) ?? priceFromSnippet(hit.raw ?? "");
+        if (!plausiblePrice(price, row.a.fipePrice)) continue;
+        seen.add(url);
+        picked++;
+        const mileageKm = mileageFromText(text) ?? mileageFromText(hit.raw ?? "");
+        const condition = priceCondition(text, group.condition, mileageKm);
+        fresh.push({
+          analysisId,
+          title: hit.title.slice(0, 180) || `Anúncio ${condition}`,
+          price,
+          url: hit.url,
+          source: `tavily:${condition}`,
+          condition,
+          mileageKm,
+          auction: isAuction(text),
+          promotion: isPromotion(text),
+          kind: "grounding",
+          verified: true,
+          capturedAt: new Date(),
+        });
+      }
     }
-    const offers = fresh.slice(0, 12);
-    if (!offers.length) throw new Error(`nenhum preço ${wanted} encontrado na busca`);
+    const offers = fresh;
+    if (!offers.length) {
+      throw (errors[0] as Error) ?? new Error("nenhum preço usado/seminovo/0 km encontrado na busca");
+    }
 
-    const marketMedian = median(offers.map((o) => o.price as number));
+    const auctions = offers.filter((o) => o.auction).length;
+    const promos = offers.filter((o) => o.promotion).length;
+    const withKm = offers.filter((o) => o.mileageKm != null).length;
+    const marketMedian = median(
+      offers.filter((o) => !o.auction).map((o) => o.price as number),
+    );
     const prior = row.a.completeness;
     const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
     const now = new Date();
@@ -90,7 +155,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         analysisId,
         provider: "tavily",
         status: "ok",
-        detail: `preço ${wanted}: ${offers.length} anúncio(s) · mediana R$ ${marketMedian?.toFixed(0)}`,
+        detail: `usado/seminovo/0km · ${offers.length} anúncio(s) · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · mediana ${brl(marketMedian)} · ${area} · olx/webmotors/vrcatalogo/vrveiculos`,
       });
     });
     return marketMedian;

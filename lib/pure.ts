@@ -24,10 +24,39 @@ export function plausiblePrice(price: number | null, fipe: number | null) {
   return price >= fipe * 0.5 && price <= fipe * 2;
 }
 
-export function priceCondition(text: string, fallback: "usado" | "novo") {
-  if (/zero km|seminovo|\bnovo\b/i.test(text)) return "novo" as const;
-  if (/\busado\b|\busada\b/i.test(text)) return "usado" as const;
+export type CarCondition = "usado" | "seminovo" | "novo";
+
+export function priceCondition(
+  text: string,
+  fallback: CarCondition,
+  mileageKm: number | null = null,
+): CarCondition {
+  if (/semi[- ]?novo/i.test(text)) return "seminovo";
+  if (/\bzero km\b|\b0 km\b|\bnovo\b|\bnova\b/i.test(text)) {
+    // Anúncio com km rodados não é 0 km, mesmo quando veio da busca "zero km".
+    return mileageKm ? "seminovo" : "novo";
+  }
+  if (/\busad[oa]\b/i.test(text)) return "usado";
+  // Sem palavra-chave no texto, o fallback da busca ainda não vale para carro com km.
+  if (mileageKm) return fallback === "novo" ? "seminovo" : fallback;
   return fallback;
+}
+
+/** Quilometragem do anúncio: 45.000 km, 45 mil km ou 45mil km. */
+export function mileageFromText(text: string): number | null {
+  const m = text.match(/(\d{1,3}(?:\.\d{3})+|\d{1,6})\s*(mil)?\s*km\b/i);
+  if (!m) return null;
+  const km = Number(m[1].replace(/\./g, "")) * (m[2] ? 1000 : 1);
+  return Number.isFinite(km) && km > 0 && km < 1_000_000 ? Math.round(km) : null;
+}
+
+/** Leilão/salvado não é comparável por preço — sinaliza, mas fica fora da mediana. */
+export function isAuction(text: string) {
+  return /leil[aã]o|arrematad|lance|lote|salvad|sucata|recuper[aá]vel/i.test(text);
+}
+
+export function isPromotion(text: string) {
+  return /promo[cç][aã]o|desconto|oferta|pre[cç]o baix|baixa de pre[cç]o/i.test(text);
 }
 
 /** Compara links ignorando barra final, query e hash — o modelo copia com variações. */

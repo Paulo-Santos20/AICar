@@ -12,6 +12,10 @@ export type CompareOffer = {
   url: string | null;
   source: string | null;
   capturedAt: string;
+  condition: string | null;
+  mileageKm: number | null;
+  auction: boolean;
+  promotion: boolean;
 };
 
 export type CompareCar = {
@@ -46,9 +50,10 @@ function tone(score: number | undefined) {
 }
 
 function priceNote(car: CompareCar) {
+  const auctions = car.offers.filter((o) => o.auction).length;
   return `FIPE ${brl(car.fipePrice)} · mercado ${brl(car.marketMedian)} · âncora: 10 até ${brl(
     car.budget / 2,
-  )}, 5 no teto.`;
+  )}, 5 no teto.${auctions ? ` ${auctions} leilão fora da mediana.` : ""}`;
 }
 
 export function CompareBoard({ options, selected, pair }: Props) {
@@ -423,27 +428,37 @@ function Offers({ car }: { car: CompareCar }) {
           {car.offers.map((offer, i) => (
             <li
               key={`${offer.url ?? offer.title}-${i}`}
-              className="flex items-baseline gap-3 border-b border-paper-night/15 py-2 font-mono text-[10px]"
+              className="border-b border-paper-night/15 py-2 font-mono text-[10px]"
             >
-              <span className="w-16 shrink-0 uppercase tracking-[0.08em] text-paper-night/50">
-                {offer.source?.replace("tavily:", "") ?? "—"}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-paper-night/80" title={offer.title}>
-                {offer.title}
-              </span>
-              <span className="shrink-0 tabular-nums">{brl(offer.price)}</span>
-              {offer.url ? (
-                <a
-                  href={offer.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="shrink-0 text-accent underline"
-                >
-                  {dateBR(offer.capturedAt)}
-                </a>
-              ) : (
-                <span className="shrink-0 text-warn">sem url</span>
-              )}
+              <div className="flex items-baseline gap-3">
+                <span className="w-16 shrink-0 uppercase tracking-[0.08em] text-paper-night/50">
+                  {offer.source?.replace("tavily:", "") ?? "—"}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-paper-night/80" title={offer.title}>
+                  {offer.title}
+                </span>
+                <span className="shrink-0 tabular-nums">{brl(offer.price)}</span>
+                {offer.url ? (
+                  <a
+                    href={offer.url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="shrink-0 text-accent underline"
+                  >
+                    {dateBR(offer.capturedAt)}
+                  </a>
+                ) : (
+                  <span className="shrink-0 text-warn">sem url</span>
+                )}
+              </div>
+              <p className="mt-1 pl-[76px] font-mono text-[9px] uppercase tracking-[0.08em] text-paper-night/45">
+                {offer.condition ?? "condição n/d"}
+                {offer.mileageKm != null
+                  ? ` · ${offer.mileageKm.toLocaleString("pt-BR")} km`
+                  : " · km n/d"}
+                {offer.promotion && " · promoção"}
+                {offer.auction && <span className="text-warn"> · leilão (fora da mediana)</span>}
+              </p>
             </li>
           ))}
         </ul>

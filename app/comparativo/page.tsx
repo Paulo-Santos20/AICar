@@ -38,6 +38,10 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
       url: o.url,
       source: o.source,
       capturedAt: o.capturedAt.toISOString(),
+      condition: o.condition,
+      mileageKm: o.mileageKm,
+      auction: o.auction,
+      promotion: o.promotion,
     })),
     createdAt: row.analysis.createdAt.toISOString(),
   };

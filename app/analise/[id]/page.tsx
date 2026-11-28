@@ -141,7 +141,7 @@ export default async function AnalysisPage({
             Ofertas e fontes
           </h2>
           <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">
-            sem URL = não verificada · não entra na mediana
+            sem URL ou leilão = fora da mediana · promoção entra na mediana
           </p>
         </div>
 
@@ -175,6 +175,16 @@ export default async function AnalysisPage({
                     </td>
                     <td className="max-w-[420px] py-2 pr-3">
                       <span className="line-clamp-2">{offer.title}</span>
+                      <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.08em] text-ink-2">
+                        {offer.condition ?? "condição n/d"}
+                        {offer.mileageKm != null
+                          ? ` · ${offer.mileageKm.toLocaleString("pt-BR")} km`
+                          : " · km n/d"}
+                        {offer.promotion && " · promoção"}
+                        {offer.auction && (
+                          <span className="text-warn"> · leilão (fora da mediana)</span>
+                        )}
+                      </span>
                     </td>
                     <td className="whitespace-nowrap py-2 pr-3 text-right">
                       {brl(offer.price)}

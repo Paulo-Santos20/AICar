@@ -5,6 +5,9 @@ import {
   buildCarPayloads,
   canonicalUrl,
   extractJson,
+  isAuction,
+  isPromotion,
+  mileageFromText,
   normalizeFipe,
   plausiblePrice,
   priceCondition,
@@ -82,8 +85,21 @@ test("preço do anúncio é lido do trecho e validado contra a FIPE", () => {
   assert.equal(plausiblePrice(58506, 58000), true);
   assert.equal(plausiblePrice(9000, 58000), false);
   assert.equal(plausiblePrice(120000, 58000), false);
-  assert.equal(priceCondition("Onix seminovo 2021", "usado"), "novo");
+  assert.equal(priceCondition("Onix seminovo 2021", "usado"), "seminovo");
   assert.equal(priceCondition("Onix usado", "novo"), "usado");
+  assert.equal(priceCondition("Onix zero km", "usado"), "novo");
+  assert.equal(priceCondition("Onix zero km, 84.000 km", "novo", 84000), "seminovo");
+  assert.equal(priceCondition("Onix 60.000 km", "novo", 60000), "seminovo");
+});
+
+test("km, leilão e promoção são lidos do anúncio", () => {
+  assert.equal(mileageFromText("Onix 45.000 km"), 45000);
+  assert.equal(mileageFromText("Onix 45 mil km"), 45000);
+  assert.equal(mileageFromText("sem km informado"), null);
+  assert.equal(isAuction("lote de leilão, recuperável"), true);
+  assert.equal(isAuction("loja em Recife"), false);
+  assert.equal(isPromotion("desconto de R$ 2.000"), true);
+  assert.equal(isPromotion("anúncio da loja"), false);
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {
