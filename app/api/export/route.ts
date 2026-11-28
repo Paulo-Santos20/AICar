@@ -19,6 +19,7 @@ const HEADER = [
   "orcamento",
   "fipe",
   "mediana_mercado",
+  "preco_atual",
   "preco_score",
   "nota_final",
   ...CRITERIA.map((c) => `nota_${c.id}`),
@@ -39,6 +40,9 @@ const HEADER = [
   "atualizado_em",
 ];
 
+const oneDecimal = (n: number | null | undefined) =>
+  n == null ? null : Math.round(n * 10) / 10;
+
 function carRow(pos: number, row: Row, weights: Record<string, number>) {
   const { car, analysis, scores, scoreMap, offers, price } = row;
   const meta = (analysis.meta ?? {}) as { summary?: string; details?: unknown };
@@ -56,8 +60,9 @@ function carRow(pos: number, row: Row, weights: Record<string, number>) {
     analysis.fipePrice,
     analysis.marketMedian,
     price,
-    composite(scoreMap, weights),
-    ...CRITERIA.map((c) => scoreMap[c.id] ?? null),
+    oneDecimal(scoreMap.preco),
+    oneDecimal(composite(scoreMap, weights)),
+    ...CRITERIA.map((c) => oneDecimal(scoreMap[c.id])),
     ...CRITERIA.map((c) =>
       c.id === "preco"
         ? `FIPE ${analysis.fipePrice ?? "n/d"} · mercado ${analysis.marketMedian ?? "n/d"} · âncora 10 até metade do orçamento`
