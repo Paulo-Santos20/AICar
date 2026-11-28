@@ -4,6 +4,7 @@ import { readKeys } from "./env.ts";
 import {
   buildCarPayloads,
   canonicalUrl,
+  carGroupKey,
   completionPercent,
   extractJson,
   isAuction,
@@ -14,6 +15,7 @@ import {
   priceCondition,
   priceFromSnippet,
   rateWindow,
+  shortCarName,
 } from "./pure.ts";
 import { cleanWeights, offerMedian } from "./ranking.ts";
 
@@ -125,6 +127,33 @@ test("mediana aceita manual sem URL, ignora leilão e preço fora da FIPE", () =
     50_000,
   );
   assert.equal(offerMedian([{ price: 48_000 }, { price: 52_000 }], fipe), 50_000);
+});
+
+test("nome curto remove ruído da FIPE e mantém motor e câmbio", () => {
+  assert.equal(shortCarName("ONIX HATCH 1.0 12V Flex 5p Mec."), "Onix 1.0 Mec.");
+  assert.equal(
+    shortCarName("YARIS XL Plus Con. Sed. 1.5 Flex 16V Aut."),
+    "Yaris XL Plus Con. Sed. 1.5 Aut.",
+  );
+  assert.equal(
+    shortCarName("ONIX  Lollapalooza 1.0 F.Power 5p Mec."),
+    "Onix Lollapalooza 1.0 F.Power Mec.",
+  );
+});
+
+test("agrupamento usa código FIPE ou nome+ano sem juntar versões diferentes", () => {
+  assert.equal(
+    carGroupKey({ fipeCode: "004519-5", model: "Onix", year: 2021 }),
+    "code:004519-5",
+  );
+  assert.equal(
+    carGroupKey({ fipeCode: null, model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 }),
+    carGroupKey({ fipeCode: "8988", model: "Onix 1.0", year: 2021 }),
+  );
+  assert.notEqual(
+    carGroupKey({ fipeCode: null, model: "ONIX HATCH 1.0 12V TB Flex 5p Aut.", year: 2021 }),
+    carGroupKey({ fipeCode: null, model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 }),
+  );
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

@@ -10,6 +10,7 @@ export type BoardRow = {
   brand: string;
   model: string;
   year: number;
+  repeatCount: number;
   price: number | null;
   checkedAt: string | null;
   scores: Record<string, number>;
@@ -104,6 +105,11 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
                   >
                     {row.model}
                   </Link>
+                  {row.repeatCount > 1 && (
+                    <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-paper-night/60">
+                      ×{row.repeatCount} mesmo carro
+                    </p>
+                  )}
                   <div className="mt-2 h-[4px] w-full bg-paper-night/15">
                     <div
                       className="bar text-accent"

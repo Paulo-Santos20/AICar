@@ -1,18 +1,20 @@
 import { RankingBoard, type BoardRow } from "@/components/RankingBoard";
-import { analyzedCars } from "@/lib/queries";
+import { shortCarName } from "@/lib/pure";
+import { analyzedCars, groupAnalyzedCars } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function RankingPage() {
   let rows: BoardRow[] = [];
   try {
-    rows = (await analyzedCars())
+    rows = groupAnalyzedCars(await analyzedCars())
       .filter((row) => row.analysis.status === "complete" || row.analysis.status === "partial")
       .map((row) => ({
         id: row.analysis.id,
         brand: row.car.brand,
-        model: row.car.model,
+        model: shortCarName(row.car.model),
         year: row.car.year,
+        repeatCount: row.repeatCount,
         price: row.price,
         checkedAt: (row.lastPriceAt ?? row.analysis.lastPriceCheckAt)?.toISOString() ?? null,
         scores: row.scores,

@@ -1,5 +1,6 @@
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
-import { analyzedCars, getAnalysis } from "@/lib/queries";
+import { shortCarName } from "@/lib/pure";
+import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
   return {
     id: row.analysis.id,
     brand: row.car.brand,
-    model: row.car.model,
+    model: shortCarName(row.car.model),
     year: row.car.year,
     fuel: row.car.fuel,
     budget: row.analysis.budget,
@@ -57,12 +58,14 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   let dbError: string | null = null;
 
   try {
-    const rows = (await analyzedCars()).filter(
+    const rows = groupAnalyzedCars(await analyzedCars()).filter(
       (r) => r.analysis.status === "complete" || r.analysis.status === "partial",
     );
     options = rows.map((r) => ({
       id: r.analysis.id,
-      label: `${r.car.brand} ${r.car.model} ${r.car.year}`,
+      label: `${r.car.brand} ${shortCarName(r.car.model)} ${r.car.year}${
+        r.repeatCount > 1 ? ` ×${r.repeatCount}` : ""
+      }`,
     }));
   } catch (err) {
     dbError = (err as Error).message;

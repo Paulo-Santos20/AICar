@@ -100,6 +100,43 @@ export type PickedCar = {
   yearName: string;
 };
 
+const NAME_NOISE = /\b(hatch|flex|multifuel|\d{1,2}v|[45]p)\b\.?/gi;
+const FIPE_CODE = /^\d{4,6}-\d$/;
+
+function baseName(model: string, lower = true) {
+  const value = lower ? model.toLocaleLowerCase("pt-BR") : model;
+  return value.replace(NAME_NOISE, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Rótulo curto para cards, mantendo motor, câmbio e siglas como XL/TB. */
+export function shortCarName(model: string): string {
+  return baseName(model, false)
+    .replace(/\b(aut|mec)\b\.?/gi, (_, v: string) => `${v[0].toUpperCase()}${v.slice(1).toLowerCase()}.`)
+    .replace(/\b\w+\b/g, (word) =>
+      /^[A-Z]{1,3}$/.test(word)
+        ? word
+        : word[0].toLocaleUpperCase("pt-BR") + word.slice(1).toLocaleLowerCase("pt-BR"),
+    );
+}
+
+/** Mesmo carro: código FIPE completo, ou nome+ano quando o código é parcial. */
+export function carGroupKey(car: {
+  fipeCode?: string | null;
+  model: string;
+  year: number;
+}): string {
+  const code = car.fipeCode?.trim() ?? "";
+  if (FIPE_CODE.test(code)) return `code:${code}`;
+  const name = baseName(car.model)
+    .replace(/\b(aut|mec)\b\.?/gi, " ")
+    .replace(/\./g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return `name:${name}|${car.year}`;
+}
+
 /** Formato achatado esperado por POST /api/analyses — sem wrapper `car`. */
 export function buildCarPayloads(picked: PickedCar[], now = new Date()) {
   return picked.map((p) => {

@@ -3,16 +3,23 @@ import { addOffer } from "@/app/actions";
 import { NewAnalysis } from "@/components/NewAnalysis";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR } from "@/lib/format";
-import { completionPercent } from "@/lib/pure";
-import { analyzedCars, type AnalyzedCar } from "@/lib/queries";
+import { completionPercent, shortCarName } from "@/lib/pure";
+import {
+  analyzedCars,
+  groupAnalyzedCars,
+  type AnalyzedCar,
+  type DisplayedAnalyzedCar,
+} from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   let rows: AnalyzedCar[] = [];
+  let grouped: DisplayedAnalyzedCar[] = [];
   let dbError: string | null = null;
   try {
     rows = await analyzedCars();
+    grouped = groupAnalyzedCars(rows);
   } catch (err) {
     dbError = (err as Error).message;
   }
@@ -102,56 +109,76 @@ export default async function Home() {
         </div>
       )}
 
-      {rows.length > 0 && (
+      {grouped.length > 0 && (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {rows.map((row, i) => (
-            <Link
-              key={row.analysis.id}
-              href={`/analise/${row.analysis.id}`}
-              className="rise group flex flex-col border border-ink/70 bg-[#fbf9f4] p-5 transition-colors hover:border-ink hover:bg-white"
-              style={{ animationDelay: `${i * 60}ms` }}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
-                    {row.car.brand}
-                  </p>
-                  <h2 className="mt-1 line-clamp-2 font-display text-[22px] uppercase leading-[1.05]">
-                    {row.car.model}
-                  </h2>
-                  <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-2">
-                    {row.car.year} · {row.car.fuel ?? "—"}
-                  </p>
-                </div>
-                <Stamp tone={scoreTone(row.composite)}>
-                  {row.analysis.status === "complete" || row.analysis.status === "partial"
-                    ? `${row.composite.toFixed(1)}/10`
-                    : "—/10"}
-                </Stamp>
-              </div>
-
-              <div className="mt-6 flex items-end justify-between gap-3 border-t border-rule pt-3">
-                <div>
-                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">
-                    preço considerado
-                  </p>
-                  <p className="font-display text-2xl leading-none">{brl(row.price)}</p>
-                </div>
-                <div className="text-right">
-                  <Stamp tone={statusTone(row.analysis.status)} small>
-                    {statusLabel(row.analysis.status)}
+          {grouped.map((row, i) => (
+            <div key={row.analysis.id}>
+              <Link
+                href={`/analise/${row.analysis.id}`}
+                className="rise group flex flex-col border border-ink/70 bg-[#fbf9f4] p-5 transition-colors hover:border-ink hover:bg-white"
+                style={{ animationDelay: `${i * 60}ms` }}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+                      {row.car.brand}
+                    </p>
+                    <h2 className="mt-1 line-clamp-2 font-display text-[22px] uppercase leading-[1.05]">
+                      {shortCarName(row.car.model)}
+                    </h2>
+                    {row.repeatCount > 1 && (
+                      <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-2">
+                        ×{row.repeatCount} análises do mesmo carro
+                      </p>
+                    )}
+                    <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-2">
+                      {row.car.year} · {row.car.fuel ?? "—"}
+                    </p>
+                  </div>
+                  <Stamp tone={scoreTone(row.composite)}>
+                    {row.analysis.status === "complete" || row.analysis.status === "partial"
+                      ? `${row.composite.toFixed(1)}/10`
+                      : "—/10"}
                   </Stamp>
-                  <p className="mt-2 font-mono text-[9px] text-ink-2">
-                    {dateBR(row.analysis.createdAt)}
-                  </p>
-                  <p className="mt-1 font-mono text-[9px] text-ink-2">
-                    {completionPercent(row.analysis.completeness?.criteria) === null
-                      ? "completude —"
-                      : `completude ${completionPercent(row.analysis.completeness?.criteria)}%`}
-                  </p>
                 </div>
-              </div>
-            </Link>
+
+                <div className="mt-6 flex items-end justify-between gap-3 border-t border-rule pt-3">
+                  <div>
+                    <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">
+                      preço considerado
+                    </p>
+                    <p className="font-display text-2xl leading-none">{brl(row.price)}</p>
+                  </div>
+                  <div className="text-right">
+                    <Stamp tone={statusTone(row.analysis.status)} small>
+                      {statusLabel(row.analysis.status)}
+                    </Stamp>
+                    <p className="mt-2 font-mono text-[9px] text-ink-2">
+                      {dateBR(row.analysis.createdAt)}
+                    </p>
+                    <p className="mt-1 font-mono text-[9px] text-ink-2">
+                      {completionPercent(row.analysis.completeness?.criteria) === null
+                        ? "completude —"
+                        : `completude ${completionPercent(row.analysis.completeness?.criteria)}%`}
+                    </p>
+                  </div>
+                </div>
+              </Link>
+              {row.siblings.length > 0 && (
+                <details className="border-x border-b border-ink/70 bg-[#fbf9f4] px-5 pb-4 font-mono text-[10px] text-ink-2">
+                  <summary className="cursor-pointer">outras {row.siblings.length} fichas</summary>
+                  <ul className="mt-2 space-y-1">
+                    {row.siblings.map((s) => (
+                      <li key={s.id}>
+                        <Link href={`/analise/${s.id}`} className="underline hover:text-accent">
+                          #{s.id} · {dateBR(s.createdAt)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
           ))}
         </div>
       )}

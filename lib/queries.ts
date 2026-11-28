@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { analyses, analysisQueue, cars, offers, runs, scores, type Completeness } from "./schema";
+import { carGroupKey } from "./pure";
 import { composite, priceScore } from "./ranking";
 
 export type CarRow = typeof cars.$inferSelect;
@@ -15,6 +16,47 @@ export type AnalyzedCar = {
   lastPriceAt: Date | null;
   summary: string;
 };
+
+export type DisplayedAnalyzedCar = AnalyzedCar & {
+  repeatCount: number;
+  siblings: { id: number; createdAt: Date }[];
+};
+
+/** Agrupa só para exibição: o mesmo carro em fichas repetidas vira um card. */
+export function groupAnalyzedCars(rows: AnalyzedCar[]): DisplayedAnalyzedCar[] {
+  const fallback = (row: AnalyzedCar) =>
+    carGroupKey({ fipeCode: null, model: row.car.model, year: row.car.year });
+  const codeByFallback = new Map<string, string>();
+  for (const row of rows) {
+    const key = carGroupKey(row.car);
+    if (key.startsWith("code:")) codeByFallback.set(fallback(row), key);
+  }
+
+  const groups = new Map<string, AnalyzedCar[]>();
+  for (const row of rows) {
+    const own = carGroupKey(row.car);
+    const key = own.startsWith("code:") ? own : (codeByFallback.get(fallback(row)) ?? own);
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  }
+
+  return [...groups.values()]
+    .map((list) => {
+      const main =
+        list.find(
+          (r) => r.analysis.status === "complete" || r.analysis.status === "partial",
+        ) ?? list[0];
+      return {
+        ...main,
+        repeatCount: list.length,
+        siblings: list
+          .filter((r) => r.analysis.id !== main.analysis.id)
+          .map((r) => ({ id: r.analysis.id, createdAt: r.analysis.createdAt })),
+      };
+    })
+    .sort((a, b) => b.composite - a.composite);
+}
 
 function priceOf(analysis: AnalysisRow) {
   return analysis.marketMedian ?? analysis.fipePrice ?? null;
