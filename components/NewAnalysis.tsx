@@ -51,6 +51,20 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function reset() {
+    setBrand("");
+    setModels([]);
+    setYears([]);
+    setModel("");
+    setModelText("");
+    setYear("");
+    setPicked([]);
+    setBudget("80000");
+    setSteps([]);
+    setScheduled(0);
+    setError(null);
+  }
+
   useEffect(() => {
     if (!open || brands) return;
     fetch("/api/fipe?kind=brands")
@@ -186,6 +200,7 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
             throw new Error(`${n}${event.message}`);
           }
           if (event.type === "done") {
+            reset();
             if (event.queuedIds.length) {
               router.refresh();
               router.push("/acompanhamento");

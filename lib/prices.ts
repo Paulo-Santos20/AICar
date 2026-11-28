@@ -11,7 +11,7 @@ import {
   priceFromSnippet,
   type CarCondition,
 } from "./pure";
-import { median } from "./ranking";
+import { offerMedian } from "./ranking";
 import { claimJobs, enqueuePriceRetry, finishJob } from "./queue";
 import { webSearch, type SearchHit } from "./search";
 import { analysisQueue, analyses, cars, offers as offersTable, runs } from "./schema";
@@ -19,7 +19,15 @@ import { analysisQueue, analyses, cars, offers as offersTable, runs } from "./sc
 const MAX_RETRIES = 3;
 // `prefer` traz resultados mesmo com nome longo de modelo; o filtro de host abaixo
 // garante que só estes domínios entrem (modo `restrict` devolve 0 com a mesma query).
-const DOMAINS = ["olx.com.br", "webmotors.com.br", "vrcatalogo.com.br", "vrveiculos.com.br"];
+const DOMAINS = [
+  "olx.com.br",
+  "webmotors.com.br",
+  "vrcatalogo.com.br",
+  "vrveiculos.com.br",
+  "mercadolivre.com.br",
+  "napista.com.br",
+  "mobiauto.com.br",
+];
 // Tavily perde resultados com lista longa de cidades; giramos groups curtos por hora.
 const AREAS = [
   "Recife, Olinda e Jaboatão",
@@ -35,7 +43,8 @@ const SEARCHES: { term: string; condition: CarCondition }[] = [
 
 /**
  * Uma verificação de preço: três buscas Tavily (usado, seminovo e 0 km) nos
- * sites pedidos, região de Recife, trocando as ofertas não-FIPE da análise.
+ * sites pedidos, região de Recife, trocando as ofertas buscadas da análise.
+ * Ofertas manuais sobrevivem ao refresh e voltam para a mediana a cada hora.
  * Leilões são guardados como informação, mas ficam fora da mediana.
  */
 export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
@@ -107,16 +116,18 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
       }
     }
     const offers = fresh;
-    if (!offers.length) {
+    const manual = await db()
+      .select({ price: offersTable.price, auction: offersTable.auction })
+      .from(offersTable)
+      .where(and(eq(offersTable.analysisId, analysisId), eq(offersTable.kind, "manual")));
+    if (!offers.length && !manual.length) {
       throw (errors[0] as Error) ?? new Error("nenhum preço usado/seminovo/0 km encontrado na busca");
     }
 
     const auctions = offers.filter((o) => o.auction).length;
     const promos = offers.filter((o) => o.promotion).length;
     const withKm = offers.filter((o) => o.mileageKm != null).length;
-    const marketMedian = median(
-      offers.filter((o) => !o.auction).map((o) => o.price as number),
-    );
+    const marketMedian = offerMedian([...offers, ...manual], row.a.fipePrice);
     const prior = row.a.completeness;
     const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
     const now = new Date();
@@ -124,7 +135,13 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     await db().transaction(async (tx) => {
       await tx
         .delete(offersTable)
-        .where(and(eq(offersTable.analysisId, analysisId), ne(offersTable.kind, "fipe")));
+        .where(
+          and(
+            eq(offersTable.analysisId, analysisId),
+            ne(offersTable.kind, "fipe"),
+            ne(offersTable.kind, "manual"),
+          ),
+        );
       await tx.insert(offersTable).values(offers);
       await tx
         .update(analyses)
@@ -134,7 +151,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
           status: row.a.status === "partial" && missing.length === 0 ? "complete" : row.a.status,
           completeness: {
             criteria: prior?.criteria ?? "—",
-            offers: `${offers.length}/${offers.length}`,
+            offers: `${offers.length + manual.length}/${offers.length + manual.length}`,
             missing,
           },
           errorReason: missing.length ? missing.join("; ") : null,
@@ -155,7 +172,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         analysisId,
         provider: "tavily",
         status: "ok",
-        detail: `usado/seminovo/0km · ${offers.length} anúncio(s) · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · mediana ${brl(marketMedian)} · ${area} · olx/webmotors/vrcatalogo/vrveiculos`,
+        detail: `usado/seminovo/0km · ${offers.length} anúncio(s) · ${manual.length} manual(is) na mediana · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · mediana ${brl(marketMedian)} · ${area} · ${DOMAINS.map((d) => d.split(".")[0]).join("/")}`,
       });
     });
     return marketMedian;

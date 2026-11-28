@@ -1,9 +1,10 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { median } from "@/lib/ranking";
+import { isAuction, isPromotion, plausiblePrice } from "@/lib/pure";
+import { offerMedian } from "@/lib/ranking";
 import { analyses, offers } from "@/lib/schema";
 
 export async function addOffer(formData: FormData) {
@@ -15,33 +16,36 @@ export async function addOffer(formData: FormData) {
 
   const d = db();
   const [exists] = await d
-    .select({ id: analyses.id })
+    .select({ id: analyses.id, fipe: analyses.fipePrice })
     .from(analyses)
     .where(eq(analyses.id, analysisId))
     .limit(1);
   if (!exists) return;
 
   const price = Number(rawPrice.replace(/[^\d,.]/g, "").replace(/\./g, "").replace(",", "."));
+  if (!plausiblePrice(Number.isFinite(price) ? price : null, exists.fipe)) return;
   const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : null;
 
   await d.insert(offers).values({
     analysisId,
     title: title.slice(0, 180),
-    price: Number.isFinite(price) && price > 0 ? price : null,
+    price,
     url,
     source: "manual",
     kind: "manual",
     verified: Boolean(url),
+    auction: isAuction(title),
+    promotion: isPromotion(title),
   });
 
-  const verified = await d
-    .select()
+  const rows = await d
+    .select({ price: offers.price, auction: offers.auction, kind: offers.kind })
     .from(offers)
-    .where(and(eq(offers.analysisId, analysisId), eq(offers.verified, true)));
-  const prices = verified
-    .filter((o) => o.kind !== "fipe" && typeof o.price === "number")
-    .map((o) => o.price as number);
-  await d.update(analyses).set({ marketMedian: median(prices) }).where(eq(analyses.id, analysisId));
+    .where(eq(offers.analysisId, analysisId));
+  await d
+    .update(analyses)
+    .set({ marketMedian: offerMedian(rows.filter((o) => o.kind !== "fipe"), exists.fipe) })
+    .where(eq(analyses.id, analysisId));
 
   revalidatePath(`/analise/${analysisId}`);
   revalidatePath("/");

@@ -59,6 +59,13 @@ export function isPromotion(text: string) {
   return /promo[cç][aã]o|desconto|oferta|pre[cç]o baix|baixa de pre[cç]o/i.test(text);
 }
 
+/** Completude salva como "9/9" em analyses.completeness.criteria. */
+export function completionPercent(criteria: string | null | undefined) {
+  const m = criteria?.match(/^\s*(\d+)\s*\/\s*(\d+)\s*$/);
+  if (!m || Number(m[2]) <= 0) return null;
+  return Math.min(100, Math.max(0, Math.round((Number(m[1]) / Number(m[2])) * 100)));
+}
+
 /** Compara links ignorando barra final, query e hash — o modelo copia com variações. */
 export function canonicalUrl(value: string | null): string | null {
   if (!value) return null;

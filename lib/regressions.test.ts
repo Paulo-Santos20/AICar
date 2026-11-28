@@ -4,6 +4,7 @@ import { readKeys } from "./env.ts";
 import {
   buildCarPayloads,
   canonicalUrl,
+  completionPercent,
   extractJson,
   isAuction,
   isPromotion,
@@ -14,7 +15,7 @@ import {
   priceFromSnippet,
   rateWindow,
 } from "./pure.ts";
-import { cleanWeights } from "./ranking.ts";
+import { cleanWeights, offerMedian } from "./ranking.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
   const original = process.env.GEMINI_KEYS;
@@ -100,6 +101,30 @@ test("km, leilão e promoção são lidos do anúncio", () => {
   assert.equal(isAuction("loja em Recife"), false);
   assert.equal(isPromotion("desconto de R$ 2.000"), true);
   assert.equal(isPromotion("anúncio da loja"), false);
+});
+
+test("completude vira porcentagem a partir de n/n", () => {
+  assert.equal(completionPercent("9/9"), 100);
+  assert.equal(completionPercent(" 6 / 9 "), 67);
+  assert.equal(completionPercent("—"), null);
+  assert.equal(completionPercent(null), null);
+});
+
+test("mediana aceita manual sem URL, ignora leilão e preço fora da FIPE", () => {
+  const fipe = 50_000;
+  assert.equal(
+    offerMedian(
+      [
+        { price: 50_000 },
+        { price: 48_000, auction: true },
+        { price: 9_000 },
+        { price: null },
+      ],
+      fipe,
+    ),
+    50_000,
+  );
+  assert.equal(offerMedian([{ price: 48_000 }, { price: 52_000 }], fipe), 50_000);
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

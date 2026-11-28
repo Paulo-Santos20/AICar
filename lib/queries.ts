@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
-import { analyses, cars, offers, runs, scores, type Completeness } from "./schema";
+import { analyses, analysisQueue, cars, offers, runs, scores, type Completeness } from "./schema";
 import { composite, priceScore } from "./ranking";
 
 export type CarRow = typeof cars.$inferSelect;
@@ -40,14 +40,30 @@ export async function sweepStale() {
 export async function analyzedCars(): Promise<AnalyzedCar[]> {
   const d = db();
   await sweepStale();
-  const rows = await d
-    .select({ a: analyses, c: cars })
-    .from(analyses)
-    .innerJoin(cars, eq(analyses.carId, cars.id))
-    .orderBy(desc(analyses.createdAt));
+  const [rows, queued] = await Promise.all([
+    d
+      .select({ a: analyses, c: cars })
+      .from(analyses)
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .orderBy(desc(analyses.createdAt)),
+    d
+      .select({ id: sql<string>`${analysisQueue.payload}->>'analysisId'` })
+      .from(analysisQueue)
+      .where(
+        and(
+          eq(analysisQueue.kind, "price"),
+          sql`${analysisQueue.status} in ('pending', 'running')`,
+        ),
+      ),
+  ]);
 
+  // Na fila de checagem de preço, a ficha ainda não está pronta para a grade.
+  const hidden = new Set(queued.map((q) => Number(q.id)).filter(Number.isInteger));
+  const hiddenCars = new Set<number>();
   const latest = new Map<number, (typeof rows)[number]>();
   for (const row of rows) {
+    if (hidden.has(row.a.id)) hiddenCars.add(row.c.id);
+    if (hiddenCars.has(row.c.id)) continue;
     if (!latest.has(row.c.id)) latest.set(row.c.id, row);
   }
   const ids = [...latest.values()].map((r) => r.a.id);

@@ -1,3 +1,5 @@
+import { plausiblePrice } from "./pure.ts";
+
 export type CriterionId =
   | "preco"
   | "manutencao"
@@ -138,4 +140,16 @@ export function median(values: number[]) {
   if (!clean.length) return null;
   const mid = Math.floor(clean.length / 2);
   return clean.length % 2 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
+}
+
+/** Mediana das ofertas: leilão fora, faixa plausível da FIPE; manual entra sem URL. */
+export function offerMedian(
+  offers: { price?: number | null; auction?: boolean | null }[],
+  fipe: number | null,
+) {
+  return median(
+    offers
+      .filter((o) => !o.auction && plausiblePrice(o.price ?? null, fipe))
+      .map((o) => o.price as number),
+  );
 }

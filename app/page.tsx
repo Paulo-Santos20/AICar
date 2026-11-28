@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { addOffer } from "@/app/actions";
 import { NewAnalysis } from "@/components/NewAnalysis";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR } from "@/lib/format";
+import { completionPercent } from "@/lib/pure";
 import { analyzedCars, type AnalyzedCar } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +33,47 @@ export default async function Home() {
           year: r.car.year,
         }))}
       />
+
+      {rows.length > 0 && (
+        <form
+          action={addOffer}
+          className="mt-2 flex flex-wrap items-end gap-2 border border-rule bg-[#fbf9f4] p-4"
+        >
+          <label className="min-w-[220px] flex-1">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+              carro
+            </span>
+            <select name="analysisId" className="field" required>
+              {rows.map((r) => (
+                <option key={r.analysis.id} value={r.analysis.id}>
+                  {r.car.brand} {r.car.model} · {r.car.year}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="w-32">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+              preço R$
+            </span>
+            <input className="field" name="price" inputMode="numeric" placeholder="0" required />
+          </label>
+          <label className="min-w-[200px] flex-1">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+              onde vi
+            </span>
+            <input className="field" name="title" placeholder="loja / site / cidade" required />
+          </label>
+          <label className="min-w-[200px] flex-1">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+              link (opcional)
+            </span>
+            <input className="field" name="url" placeholder="https://..." />
+          </label>
+          <button className="btn" type="submit">
+            registrar preço
+          </button>
+        </form>
+      )}
 
       {dbError && (
         <div className="border border-accent/60 bg-[#fbf9f4] p-6">
@@ -100,6 +143,11 @@ export default async function Home() {
                   </Stamp>
                   <p className="mt-2 font-mono text-[9px] text-ink-2">
                     {dateBR(row.analysis.createdAt)}
+                  </p>
+                  <p className="mt-1 font-mono text-[9px] text-ink-2">
+                    {completionPercent(row.analysis.completeness?.criteria) === null
+                      ? "completude —"
+                      : `completude ${completionPercent(row.analysis.completeness?.criteria)}%`}
                   </p>
                 </div>
               </div>
