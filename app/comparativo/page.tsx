@@ -1,5 +1,5 @@
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
-import { familyName, shortCarName } from "@/lib/pure";
+import { shortCarName } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -63,7 +63,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     );
     options = rows.map((r) => ({
       id: r.analysis.id,
-      label: `${r.car.brand} ${r.repeatCount > 1 ? familyName(r.car.model) : shortCarName(r.car.model)} ${r.car.year}${
+      label: `${r.car.brand} ${shortCarName(r.car.model)} ${r.car.year}${
         r.repeatCount > 1 ? ` ×${r.repeatCount}` : ""
       }`,
     }));

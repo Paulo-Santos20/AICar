@@ -67,23 +67,40 @@ export function mileageBandLabel(value: string | null | undefined) {
   return MILEAGE_BANDS.find((b) => b.value === value)?.label ?? null;
 }
 
-/** Estado é independente da quilometragem: leilão vira flag, não condição. */
+/** Km digitado no registro manual define a faixa (usada só na exibição). */
+export function mileageBandFromKm(km: number | null | undefined) {
+  if (km == null || !Number.isFinite(km) || km < 0) return null;
+  if (km === 0) return "zero";
+  if (km <= 30_000) return "baixa";
+  if (km <= 80_000) return "media";
+  return "alta";
+}
+
+/** Estado é independente da quilometragem; leilão carrega o subtipo. */
 export const OFFER_STATES = [
   { value: "", label: "estado n/d" },
   { value: "novo", label: "novo" },
   { value: "seminovo", label: "seminovo" },
   { value: "usado", label: "usado" },
   { value: "leilao", label: "leilão" },
+  { value: "leilao_pequena", label: "leilão · pequena monta" },
+  { value: "leilao_media", label: "leilão · média monta" },
+  { value: "leilao_grande", label: "leilão · grande monta" },
+  { value: "leilao_financeira", label: "leilão · financeira" },
+  { value: "leilao_sem_documento", label: "leilão · não consta documento" },
 ] as const;
 
 export function offerState(value: string | null | undefined): {
-  condition: CarCondition | "leilão" | null;
+  condition: string | null;
   auction: boolean;
 } {
   if (value === "novo" || value === "seminovo" || value === "usado") {
     return { condition: value, auction: false };
   }
-  if (value === "leilao") return { condition: "leilão", auction: true };
+  const state = OFFER_STATES.find((s) => s.value === value);
+  if (state && value?.startsWith("leilao")) {
+    return { condition: state.label, auction: true };
+  }
   return { condition: null, auction: false };
 }
 
@@ -190,24 +207,24 @@ export function familyName(model: string) {
   return carFamily(null, model);
 }
 
-function keyPart(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]/gi, "")
-    .toLocaleLowerCase("pt-BR");
-}
+const FIPE_CODE = /^\d{4,6}-\d$/;
 
-/** Mesmo carro = marca + modelo-base; versão, motor e ano viram fichas irmãs. */
+/** Mesmo carro = mesmo código FIPE; sem código, nome+ano exatos. */
 export function carGroupKey(car: {
-  brand?: string | null;
   fipeCode?: string | null;
   model: string;
-  year?: number;
+  year: number;
 }): string {
-  const brand = keyPart(car.brand ?? "");
-  const family = keyPart(carFamily(car.brand, car.model));
-  return `family:${brand}|${family}`;
+  const code = car.fipeCode?.trim() ?? "";
+  if (FIPE_CODE.test(code)) return `code:${code}`;
+  const name = baseName(car.model)
+    .replace(/\b(aut|mec)\b\.?/gi, " ")
+    .replace(/\./g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return `name:${name}|${car.year}`;
 }
 
 /** Formato achatado esperado por POST /api/analyses — sem wrapper `car`. */

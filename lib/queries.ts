@@ -24,9 +24,18 @@ export type DisplayedAnalyzedCar = AnalyzedCar & {
 
 /** Agrupa só para exibição: o mesmo carro em fichas repetidas vira um card. */
 export function groupAnalyzedCars(rows: AnalyzedCar[]): DisplayedAnalyzedCar[] {
-  const groups = new Map<string, AnalyzedCar[]>();
+  const fallback = (row: AnalyzedCar) =>
+    carGroupKey({ fipeCode: null, model: row.car.model, year: row.car.year });
+  const codeByFallback = new Map<string, string>();
   for (const row of rows) {
     const key = carGroupKey(row.car);
+    if (key.startsWith("code:")) codeByFallback.set(fallback(row), key);
+  }
+
+  const groups = new Map<string, AnalyzedCar[]>();
+  for (const row of rows) {
+    const own = carGroupKey(row.car);
+    const key = own.startsWith("code:") ? own : (codeByFallback.get(fallback(row)) ?? own);
     const list = groups.get(key) ?? [];
     list.push(row);
     groups.set(key, list);

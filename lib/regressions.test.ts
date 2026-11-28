@@ -11,6 +11,7 @@ import {
   familyName,
   isAuction,
   isPromotion,
+  mileageBandFromKm,
   mileageBandLabel,
   mileageFromText,
   normalizeFipe,
@@ -162,42 +163,22 @@ test("nome curto remove ruído da FIPE e mantém motor e câmbio", () => {
   assert.equal(familyName("208 Active 1.0 Turbo 200 5p Aut."), "208");
 });
 
-test("agrupamento junta versões e anos do mesmo modelo-base", () => {
+test("agrupamento junta só fichas do mesmo carro, não versões parecidas", () => {
   assert.equal(
-    carGroupKey({
-      brand: "GM - Chevrolet",
-      fipeCode: "004519-5",
-      model: "Onix",
-      year: 2021,
-    }),
-    carGroupKey({
-      brand: "GM - Chevrolet",
-      fipeCode: "004451-2",
-      model: "ONIX Lollapalooza 1.0 F.Power 5p Mec.",
-      year: 2014,
-    }),
-  );
-  assert.equal(
-    carGroupKey({
-      brand: "Toyota",
-      fipeCode: "002198-9",
-      model: "YARIS S 1.5 Flex 16V 5p Aut.",
-      year: 2021,
-    }),
-    carGroupKey({
-      brand: "Toyota",
-      fipeCode: "002192-0",
-      model: "YARIS X-WAY Connect 1.5 Flex 16V 5p Aut.",
-      year: 2020,
-    }),
+    carGroupKey({ fipeCode: "004519-5", model: "Onix", year: 2021 }),
+    carGroupKey({ fipeCode: "004519-5", model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 }),
   );
   assert.notEqual(
-    carGroupKey({ brand: "Toyota", model: "YARIS XL 1.5", year: 2023 }),
-    carGroupKey({ brand: "GM - Chevrolet", model: "Onix 1.0", year: 2021 }),
+    carGroupKey({ fipeCode: "004519-5", model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 }),
+    carGroupKey({ fipeCode: "004511-0", model: "ONIX HATCH 1.0 12V TB Flex 5p Aut.", year: 2021 }),
+  );
+  assert.notEqual(
+    carGroupKey({ fipeCode: null, model: "YARIS S 1.5 Flex 16V 5p Aut.", year: 2021 }),
+    carGroupKey({ fipeCode: null, model: "YARIS X-WAY 1.5 Flex 16V 5p Aut.", year: 2021 }),
   );
 });
 
-test("família vem do carro, não da primeira palavra do anúncio FIPE", () => {
+test("lista de modelos encurta para a família do carro", () => {
   assert.equal(carFamily("", "Grand Saveiro Xtreme/Street 1.6/1.8/2.0"), "Saveiro");
   assert.equal(carFamily("", "Band.Jipe Capota De Lona Diesel"), "Bandeirante");
   assert.equal(carFamily("", "Band. Jipe 4x4 Sport 3.7 Diesel"), "Bandeirante");
@@ -207,9 +188,30 @@ test("família vem do carro, não da primeira palavra do anúncio FIPE", () => {
   assert.equal(carFamily("", "ONIX SEDAN PLUS LT 1.0 TB Aut."), "Onix Plus");
   assert.equal(carFamily("", "COROLLA CROSS XRX 2.0 Aut."), "Corolla Cross");
   assert.notEqual(
-    carGroupKey({ brand: "Jeep", model: "GRAND CHEROKEE LAREDO 3.6" }),
-    carGroupKey({ brand: "Jeep", model: "CHEROKEE SPORT 4.0 Mec./Aut." }),
+    carFamily("", "GRAND CHEROKEE LAREDO 3.6"),
+    carFamily("", "CHEROKEE SPORT 4.0 Mec./Aut."),
   );
+});
+
+test("km digitada define a faixa; leilão carrega o subtipo no estado", () => {
+  assert.equal(mileageBandFromKm(0), "zero");
+  assert.equal(mileageBandFromKm(25_000), "baixa");
+  assert.equal(mileageBandFromKm(60_000), "media");
+  assert.equal(mileageBandFromKm(90_000), "alta");
+  assert.equal(mileageBandFromKm(null), null);
+  assert.deepEqual(offerState("leilao_media"), {
+    condition: "leilão · média monta",
+    auction: true,
+  });
+  assert.deepEqual(offerState("leilao_financeira"), {
+    condition: "leilão · financeira",
+    auction: true,
+  });
+  assert.deepEqual(offerState("leilao_sem_documento"), {
+    condition: "leilão · não consta documento",
+    auction: true,
+  });
+  assert.deepEqual(offerState("usado"), { condition: "usado", auction: false });
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

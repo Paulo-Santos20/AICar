@@ -3,7 +3,7 @@ import { RefreshRanking } from "@/components/RefreshRanking";
 import { RankingBoard, type BoardRow } from "@/components/RankingBoard";
 import { db } from "@/lib/db";
 import { dateTimeBR } from "@/lib/format";
-import { familyName, shortCarName } from "@/lib/pure";
+import { shortCarName } from "@/lib/pure";
 import { analyzedCars, groupAnalyzedCars } from "@/lib/queries";
 import { rankingState } from "@/lib/schema";
 
@@ -20,7 +20,7 @@ export default async function RankingPage() {
       .map((row) => ({
         id: row.analysis.id,
         brand: row.car.brand,
-        model: row.repeatCount > 1 ? familyName(row.car.model) : shortCarName(row.car.model),
+        model: shortCarName(row.car.model),
         year: row.car.year,
         repeatCount: row.repeatCount,
         price: row.price,

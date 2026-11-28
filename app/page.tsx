@@ -3,7 +3,7 @@ import { addOffer } from "@/app/actions";
 import { NewAnalysis } from "@/components/NewAnalysis";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR } from "@/lib/format";
-import { completionPercent, familyName, MILEAGE_BANDS, OFFER_STATES, shortCarName } from "@/lib/pure";
+import { completionPercent, OFFER_STATES, shortCarName } from "@/lib/pure";
 import {
   analyzedCars,
   groupAnalyzedCars,
@@ -70,18 +70,11 @@ export default async function Home() {
             </span>
             <input className="field" name="title" placeholder="loja / site / cidade" required />
           </label>
-          <label className="min-w-[180px] flex-1">
+          <label className="w-32">
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
               kilometragem
             </span>
-            <select className="field" name="mileageBand" defaultValue="">
-              <option value="">km n/d</option>
-              {MILEAGE_BANDS.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
+            <input className="field" name="mileageKm" inputMode="numeric" placeholder="km" />
           </label>
           <label className="min-w-[130px] flex-1">
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
@@ -149,7 +142,7 @@ export default async function Home() {
                       {row.car.brand}
                     </p>
                     <h2 className="mt-1 line-clamp-2 font-display text-[22px] uppercase leading-[1.05]">
-                      {row.repeatCount > 1 ? familyName(row.car.model) : shortCarName(row.car.model)}
+                      {shortCarName(row.car.model)}
                     </h2>
                     {row.repeatCount > 1 && (
                       <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-2">

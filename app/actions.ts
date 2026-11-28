@@ -3,7 +3,13 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { isAuction, isPromotion, MILEAGE_BANDS, offerState, plausiblePrice } from "@/lib/pure";
+import {
+  isAuction,
+  isPromotion,
+  mileageBandFromKm,
+  offerState,
+  plausiblePrice,
+} from "@/lib/pure";
 import { offerMedian } from "@/lib/ranking";
 import { analyses, offers } from "@/lib/schema";
 
@@ -12,8 +18,10 @@ export async function addOffer(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const rawPrice = String(formData.get("price") ?? "");
   const rawUrl = String(formData.get("url") ?? "").trim();
-  const rawBand = String(formData.get("mileageBand") ?? "");
-  const band = MILEAGE_BANDS.find((b) => b.value === rawBand)?.value ?? null;
+  const rawKm = String(formData.get("mileageKm") ?? "").replace(/\D/g, "");
+  const parsedKm = rawKm ? Number(rawKm) : null;
+  const mileageKm =
+    parsedKm != null && Number.isFinite(parsedKm) && parsedKm <= 999_999 ? parsedKm : null;
   const state = offerState(String(formData.get("estado") ?? ""));
   if (!analysisId || !title) return;
 
@@ -36,7 +44,8 @@ export async function addOffer(formData: FormData) {
     url,
     source: "manual",
     kind: "manual",
-    mileageBand: band,
+    mileageKm,
+    mileageBand: mileageBandFromKm(mileageKm),
     condition: state.condition,
     verified: Boolean(url),
     auction: isAuction(title) || state.auction,
