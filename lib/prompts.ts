@@ -189,7 +189,7 @@ REGRAS:
 2. Copie analysisId da lista. Nunca invente id nem critério. Não envie "preco": ele é calculado pelo sistema.
 3. Devolva uma nota e uma rationale PRÓPRIA para TODOS os critérios de TODOS os carros da lista.
 4. Notas com UMA casa decimal (ex.: 6.4, 7.8). Proibido concentrar em 0, 5 ou 10, e proibido repetir a mesma nota em todos os critérios.
-5. Revenda/liquidez: use ofertas.total, ofertas.leiloes e a distância entre precoAtual e fipe. Muitas ofertas e preço perto da FIPE = vende rápido, nota alta; poucas ofertas e deságio grande = nota baixa.
+5. Revenda/liquidez: use ofertas.total, ofertas.leiloes e a distância entre precoAtual e fipe. Muitas ofertas e preço perto da FIPE = vende rápido, nota alta; poucas ofertas e deságio grande = nota baixa. A justificativa de revenda deve citar prazo de venda ou deságio — nunca copiar texto de preço dos outros critérios.
 6. Manutenção: peças baratas/revisão baixa = nota alta; peças caras ou defeito crônico = nota baixa.
 7. rationale curta, em português, citando o número que motivou a nota. Critérios permitidos: ${RANKING_REVIEWED.join(", ")}.`;
 }

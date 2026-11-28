@@ -67,12 +67,22 @@ export async function refreshRanking() {
 
   let changed = 0;
   let model = "sem IA";
-  if (payload.length) {
-    const result = await gemini(rankingPrompt(payload), RANKING_UPDATE_SCHEMA, 12000);
+  const updates: Update[] = [];
+  // Lote pequeno: a resposta completa de 44 carros estoura o teto de tokens e
+  // deixava parte das fichas com a justificativa antiga.
+  for (let i = 0; i < payload.length; i += 12) {
+    const result = await gemini(
+      rankingPrompt(payload.slice(i, i + 12)),
+      RANKING_UPDATE_SCHEMA,
+      6000,
+    );
     model = result.model;
-    const parsed = extractJson<{ updates?: Update[] }>(result.text);
+    updates.push(...(extractJson<{ updates?: Update[] }>(result.text).updates ?? []));
+  }
+
+  if (updates.length) {
     await d.transaction(async (tx) => {
-      for (const update of parsed.updates ?? []) {
+      for (const update of updates) {
         const analysisId = Number(update.analysisId);
         if (!ids.has(analysisId) || !Array.isArray(update.scores)) continue;
         for (const raw of update.scores) {
