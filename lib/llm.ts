@@ -1,0 +1,125 @@
+import type { Provider, Slot } from "./env";
+import { lease, markFailure } from "./keys";
+
+export { extractJson } from "./pure";
+
+export class KeyError extends Error {
+  status: number;
+  retryAfter?: number;
+
+  constructor(status: number, message: string, retryAfter?: number) {
+    super(message);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export type LlmResult = {
+  text: string;
+  sources: string[];
+  model: string;
+  slot: number;
+  label: string;
+  attempts: number;
+};
+
+async function withKeys<T>(
+  provider: Provider,
+  fn: (slot: Slot) => Promise<T>,
+  attempts = 3,
+): Promise<{ value: T; slot: Slot; attempts: number }> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i++) {
+    const slot = await lease(provider);
+    try {
+      return { value: await fn(slot), slot, attempts: i + 1 };
+    } catch (err) {
+      lastError = err;
+      // Só a chave culpa se a falha for dela. Resposta vazia/parse quebrado
+      // não pode colocar 5 chaves saudáveis em cooldown de 60 s.
+      const keyError = err instanceof KeyError;
+      const network = err instanceof TypeError || err instanceof DOMException;
+      if (!keyError && !network) throw err;
+      const status = keyError ? err.status : 0;
+      const retryable = status === 0 || status === 429 || status === 403 || status >= 500;
+      if (!retryable) throw err;
+      const wait = keyError && err.retryAfter ? err.retryAfter : 60;
+      await markFailure(provider, slot.slot, wait);
+    }
+  }
+  throw lastError;
+}
+
+function retryAfterSeconds(res: Response) {
+  const raw = res.headers.get("retry-after");
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 300) : undefined;
+}
+
+export async function gemini(prompt: string): Promise<LlmResult> {
+  const model = process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite";
+  const { value, slot, attempts } = await withKeys("gemini", async (s) => {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": s.key },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 4096,
+            responseMimeType: "application/json",
+          },
+        }),
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    const body = await res.text();
+    if (!res.ok) throw new KeyError(res.status, body.slice(0, 300), retryAfterSeconds(res));
+    const data = JSON.parse(body);
+    const candidate = data.candidates?.[0];
+    const text: string =
+      candidate?.content?.parts
+        ?.map((p: { text?: string }) => p.text)
+        .filter(Boolean)
+        .join("\n") ?? "";
+    if (!text.trim()) throw new Error("Gemini devolveu resposta vazia");
+    const sources: string[] =
+      candidate?.groundingMetadata?.groundingChunks
+        ?.map((c: { web?: { uri?: string } }) => c.web?.uri)
+        .filter(Boolean) ?? [];
+    return { text, sources };
+  });
+
+  return { ...value, model, slot: slot.slot, label: slot.label, attempts };
+}
+
+export async function groq(prompt: string): Promise<LlmResult> {
+  const model = process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+  const { value, slot, attempts } = await withKeys("groq", async (s) => {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${s.key}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        max_tokens: 4096,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: "Você responde apenas JSON válido, sem markdown." },
+          { role: "user", content: prompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const body = await res.text();
+    if (!res.ok) throw new KeyError(res.status, body.slice(0, 300), retryAfterSeconds(res));
+    const data = JSON.parse(body);
+    const text: string = data.choices?.[0]?.message?.content ?? "";
+    if (!text.trim()) throw new Error("Groq devolveu resposta vazia");
+    return { text, sources: [] as string[] };
+  });
+
+  return { ...value, model, slot: slot.slot, label: slot.label, attempts };
+}

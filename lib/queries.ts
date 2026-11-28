@@ -1,0 +1,132 @@
+import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { db } from "./db";
+import { analyses, cars, offers, runs, scores, type Completeness } from "./schema";
+import { composite, priceScore } from "./ranking";
+
+export type CarRow = typeof cars.$inferSelect;
+export type AnalysisRow = typeof analyses.$inferSelect;
+
+export type AnalyzedCar = {
+  analysis: AnalysisRow;
+  car: CarRow;
+  scores: Record<string, number>;
+  composite: number;
+  price: number | null;
+  summary: string;
+};
+
+function priceOf(analysis: AnalysisRow) {
+  return analysis.marketMedian ?? analysis.fipePrice ?? null;
+}
+
+function buildScores(analysis: AnalysisRow, rows: { criterion: string; score: number }[]) {
+  const map: Record<string, number> = {};
+  for (const r of rows) map[r.criterion] = r.score;
+  map.preco = priceScore(priceOf(analysis), analysis.budget);
+  return map;
+}
+
+/** Function morta no meio da análise não pode ficar "rodando" para sempre. */
+export async function sweepStale() {
+  await db()
+    .update(analyses)
+    .set({ status: "failed", errorReason: "análise interrompida (timeout)" })
+    .where(
+      and(eq(analyses.status, "running"), lt(analyses.createdAt, new Date(Date.now() - 180_000))),
+    );
+}
+
+/** Última análise de cada carro — o dashboard nunca reanalisa sozinho. */
+export async function analyzedCars(): Promise<AnalyzedCar[]> {
+  const d = db();
+  await sweepStale();
+  const rows = await d
+    .select({ a: analyses, c: cars })
+    .from(analyses)
+    .innerJoin(cars, eq(analyses.carId, cars.id))
+    .orderBy(desc(analyses.createdAt));
+
+  const latest = new Map<number, (typeof rows)[number]>();
+  for (const row of rows) {
+    if (!latest.has(row.c.id)) latest.set(row.c.id, row);
+  }
+  const ids = [...latest.values()].map((r) => r.a.id);
+  const scoreRows = ids.length
+    ? await d.select().from(scores).where(inArray(scores.analysisId, ids))
+    : [];
+
+  const byAnalysis = new Map<number, { criterion: string; score: number }[]>();
+  for (const s of scoreRows) {
+    const list = byAnalysis.get(s.analysisId) ?? [];
+    list.push({ criterion: s.criterion, score: s.score });
+    byAnalysis.set(s.analysisId, list);
+  }
+
+  return [...latest.values()]
+    .map(({ a, c }) => {
+      const map = buildScores(a, byAnalysis.get(a.id) ?? []);
+      return {
+        analysis: a,
+        car: c,
+        scores: map,
+        composite: composite(map, a.weights),
+        price: priceOf(a),
+        summary: String((a.meta as { summary?: string } | null)?.summary ?? ""),
+      };
+    })
+    .sort((x, y) => y.composite - x.composite);
+}
+
+export async function getAnalysis(id: number) {
+  const d = db();
+  const [row] = await d
+    .select({ a: analyses, c: cars })
+    .from(analyses)
+    .innerJoin(cars, eq(analyses.carId, cars.id))
+    .where(eq(analyses.id, id))
+    .limit(1);
+  if (!row) return null;
+
+  const [scoreRows, offerRows, runRows] = await Promise.all([
+    d.select().from(scores).where(eq(scores.analysisId, id)),
+    d.select().from(offers).where(eq(offers.analysisId, id)).orderBy(desc(offers.price)),
+    d.select().from(runs).where(eq(runs.analysisId, id)).orderBy(runs.id),
+  ]);
+
+  const map = buildScores(
+    row.a,
+    scoreRows.map((s) => ({ criterion: s.criterion, score: s.score })),
+  );
+
+  return {
+    analysis: row.a,
+    car: row.c,
+    scores: scoreRows,
+    scoreMap: map,
+    composite: composite(map, row.a.weights),
+    offers: offerRows,
+    runs: runRows,
+    price: priceOf(row.a),
+  };
+}
+
+export async function runningCount() {
+  await sweepStale();
+  const rows = await db()
+    .select({ id: analyses.id })
+    .from(analyses)
+    .where(eq(analyses.status, "running"));
+  return rows.length;
+}
+
+export async function recentRuns(limit = 40) {
+  return db()
+    .select({ run: runs, car: cars, analysisId: analyses.id })
+    .from(runs)
+    .innerJoin(analyses, eq(runs.analysisId, analyses.id))
+    .innerJoin(cars, eq(analyses.carId, cars.id))
+    .orderBy(desc(runs.id))
+    .limit(limit);
+}
+
+export type { Completeness };

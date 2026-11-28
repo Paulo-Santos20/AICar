@@ -1,0 +1,127 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  doublePrecision,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export type Weights = Record<string, number>;
+export type Completeness = {
+  criteria: string;
+  offers: string;
+  missing: string[];
+};
+
+export const cars = pgTable(
+  "cars",
+  {
+    id: serial("id").primaryKey(),
+    fipeCode: text("fipe_code"),
+    brand: text("brand").notNull(),
+    model: text("model").notNull(),
+    version: text("version"),
+    year: integer("year").notNull(),
+    fuel: text("fuel"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  // Mesma chave do dedup em runAnalysis. coalesce evita NULL duplicar no Postgres.
+  (t) => [
+    uniqueIndex("cars_brand_model_year_version_idx").on(
+      t.brand,
+      t.model,
+      t.year,
+      sql`coalesce(${t.version}, '')`,
+    ),
+  ],
+);
+
+export const analyses = pgTable("analyses", {
+  id: serial("id").primaryKey(),
+  carId: integer("car_id")
+    .notNull()
+    .references(() => cars.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("running"),
+  budget: doublePrecision("budget").notNull(),
+  weights: jsonb("weights").$type<Weights>().notNull(),
+  fipePrice: doublePrecision("fipe_price"),
+  marketMedian: doublePrecision("market_median"),
+  meta: jsonb("meta").$type<Record<string, unknown>>(),
+  completeness: jsonb("completeness").$type<Completeness>(),
+  errorReason: text("error_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+export const scores = pgTable(
+  "scores",
+  {
+    id: serial("id").primaryKey(),
+    analysisId: integer("analysis_id")
+      .notNull()
+      .references(() => analyses.id, { onDelete: "cascade" }),
+    criterion: text("criterion").notNull(),
+    score: doublePrecision("score").notNull(),
+    rationale: text("rationale"),
+    confidence: text("confidence"),
+  },
+  (t) => [uniqueIndex("scores_analysis_criterion_idx").on(t.analysisId, t.criterion)],
+);
+
+export const offers = pgTable("offers", {
+  id: serial("id").primaryKey(),
+  analysisId: integer("analysis_id")
+    .notNull()
+    .references(() => analyses.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  price: doublePrecision("price"),
+  url: text("url"),
+  source: text("source"),
+  kind: text("kind").notNull(), // fipe | grounding | manual
+  verified: boolean("verified").notNull().default(false),
+  capturedAt: timestamp("captured_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    provider: text("provider").notNull(),
+    slot: integer("slot").notNull(),
+    label: text("label").notNull(),
+    cooldownUntil: timestamp("cooldown_until", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    calls: integer("calls").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.slot] })],
+);
+
+export const runs = pgTable("runs", {
+  id: serial("id").primaryKey(),
+  analysisId: integer("analysis_id")
+    .notNull()
+    .references(() => analyses.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  keySlot: integer("key_slot"),
+  status: text("status").notNull(), // ok | partial | failed
+  startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  latencyMs: integer("latency_ms"),
+  httpStatus: integer("http_status"),
+  errorCode: text("error_code"),
+  attempts: integer("attempts").notNull().default(1),
+  detail: text("detail"),
+});
+
+export type Car = typeof cars.$inferSelect;
+export type Analysis = typeof analyses.$inferSelect;
+export type Score = typeof scores.$inferSelect;
+export type Offer = typeof offers.$inferSelect;
+export type Run = typeof runs.$inferSelect;
+export type KeySlot = typeof apiKeys.$inferSelect;

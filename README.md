@@ -1,0 +1,69 @@
+# CARAÍ
+
+Laudo de custo-benefício para escolher carro. FIPE como preço de referência,
+Tavily como busca (fontes reais com URL), Gemini como extrator, Groq como revisor,
+e um ranking com rubrica absoluta 0–10 que você ajusta por peso.
+
+## Rodar
+
+```bash
+npm install
+cp .env.example .env      # preencha DATABASE_URL e as chaves
+npm run db:push           # cria as tabelas
+npm run dev
+```
+
+Postgres grátis: [neon.tech](https://neon.tech). Em produção use a connection
+string com `-pooler`.
+
+## Chaves
+
+```
+GEMINI_KEYS=AIza...|pessoal,AIza...|trabalho
+GROQ_KEYS=gsk_...|principal,gsk_...|reserva
+TAVILY_KEYS=tvly-...|principal
+```
+
+Use `|` como separador de rótulo — `#` abre comentário em `.env` e corta a lista.
+
+- Uma análise aluga **uma chave por provedor** (LRU entre as saudáveis).
+- `429/403/5xx` → a chave entra em cooldown e a próxima assume (máx. 3 tentativas).
+- O cooldown vive no Postgres, então sobrevive a cold start.
+- A chave nunca vai para o banco nem para a tela: só `slot` + rótulo.
+- Tavily grátis = 1.000 créditos/mês, 2 por análise.
+
+## Como a análise funciona
+
+1. `POST /api/analyses` cria o carro (dedup por marca+modelo+ano+versão), chama a FIPE e
+   transmite o progresso em NDJSON.
+2. Tavily faz 2 buscas (preço/anúncios e mecânica/consumo) e devolve trechos com URL.
+3. Gemini estrutura os 8 critérios e as ofertas **usando só os resultados da busca**.
+4. Groq revisa: divergência de 2+ pontos vira média com confiança "baixa".
+5. Oferta com URL fora da lista da busca é descartada — o modelo inventa link com
+   convicção. Sem URL, a oferta vira `estimate` e **não entra na mediana**.
+6. O critério **preço** não vem da IA: `10` até metade do orçamento, `5` no teto,
+   `0` em 1,5× o teto.
+
+O ranking recalcula no cliente ao mover os pesos — não refaz chamada de IA.
+
+## Limites conhecidos
+
+- Função da Vercel (Hobby) tem ~60 s: a análise faz no máximo 4 chamadas externas,
+  com timeout de 10 s (FIPE/Tavily), 20 s (Gemini) e 15 s (Groq).
+- Grounding do Gemini é pago (429 nas chaves grátis) — por isso a busca é Tavily.
+  Tavily grátis = 1.000 créditos/mês, 2 por análise.
+- Groq sem busca na web: ele revisa o que veio da busca, não pesquisa sozinho.
+- Ofertas envelhecem. Toda linha tem data de captura e link.
+- `APP_PASSWORD` liga Basic Auth em todas as rotas (`proxy.ts`). Sem ela, o app
+  fica aberto no dev. Em produção, **defina**; é uma senha única, não por usuário.
+- `POST /api/analyses` aceita no máximo 3 análises por IP a cada 10 min
+  (contador em memória por instância — reinicia no cold start).
+
+## Scripts
+
+| comando | o que faz |
+|---|---|
+| `npm run dev` | app local |
+| `npm test` | ranking + regressões (chaves, FIPE, JSON, URL, pesos) |
+| `npm run db:push` | aplica o schema no Postgres |
+| `npm run db:studio` | drizzle studio |
