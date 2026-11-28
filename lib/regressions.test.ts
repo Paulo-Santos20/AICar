@@ -25,7 +25,7 @@ import {
 } from "./pure.ts";
 import { dateBR, dateTimeBR } from "./format.ts";
 import { cleanWeights, offerMedian } from "./ranking.ts";
-import { cleanDetails, consumoLabel } from "./pure.ts";
+import { cleanDetails, consumoLabel, isManualCar } from "./pure.ts";
 import { csvCell, exportUrl, parseWeights, toCsv } from "./export.ts";
 import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
 
@@ -247,6 +247,13 @@ test("detalhes saneiam números e listas; sem evidência não inventa", () => {
   assert.equal(consumoLabel(d), "11,9 cidade · 15,5 estrada km/l");
   assert.equal(cleanDetails({ consumo: { cidade: "abc" } }), null);
   assert.equal(cleanDetails(null), null);
+});
+
+test("câmbio manual é reconhecido pelo nome da versão da FIPE", () => {
+  assert.equal(isManualCar("ONIX HATCH 1.4 8V FlexPower 5p Mec."), true);
+  assert.equal(isManualCar("208 Griffe 1.6 Flex 16V 5p Manual"), true);
+  assert.equal(isManualCar("ONIX HATCH LTZ 1.0 12V TB Flex 5p Aut."), false);
+  assert.equal(isManualCar("CITY Sedan EXL 1.5 Flex 16V Aut"), false);
 });
 
 test("CSV usa ;, aspas duplas e vírgula decimal", () => {

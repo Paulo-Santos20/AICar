@@ -1,6 +1,6 @@
 import { dateTimeBR } from "@/lib/format";
 import { parseWeights, toCsv } from "@/lib/export";
-import { cleanDetails, shortCarName } from "@/lib/pure";
+import { cleanDetails } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 import { CRITERIA, composite } from "@/lib/ranking";
 
@@ -52,7 +52,7 @@ function carRow(pos: number, row: Row, weights: Record<string, number>) {
   return [
     pos,
     car.brand,
-    shortCarName(car.model),
+    car.model,
     car.year,
     car.fuel ?? "",
     car.fipeCode ?? "",

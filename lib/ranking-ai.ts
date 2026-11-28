@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { gemini } from "./llm";
 import { extractJson } from "./pure";
@@ -27,7 +27,13 @@ export async function refreshRanking() {
       })
       .from(analyses)
       .innerJoin(cars, eq(analyses.carId, cars.id))
-      .where(sql`${analyses.status} in ('complete', 'partial')`)
+      .where(
+        and(
+          sql`${analyses.status} in ('complete', 'partial')`,
+          sql`${cars.model} not ilike '%mec.%'`,
+          sql`${cars.model} not ilike '%manual%'`,
+        ),
+      )
       .orderBy(analyses.id),
     d.select({
       analysisId: offers.analysisId,

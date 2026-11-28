@@ -205,6 +205,11 @@ export function cleanDetails(input: unknown): CarDetails | null {
   return Object.keys(out).length ? out : null;
 }
 
+/** A FIPE marca câmbio manual como "Mec." ou "Manual" no nome da versão. */
+export function isManualCar(model: string) {
+  return /\bmec\.|\bmanual\b/i.test(model);
+}
+
 /** "11,9 cidade · 15,5 estrada km/l" — null quando não há número. */
 export function consumoLabel(details: CarDetails | null | undefined) {
   const c = details?.consumo;

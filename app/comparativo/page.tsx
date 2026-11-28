@@ -1,5 +1,5 @@
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
-import { cleanDetails, shortCarName } from "@/lib/pure";
+import { cleanDetails } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
   return {
     id: row.analysis.id,
     brand: row.car.brand,
-    model: shortCarName(row.car.model),
+    model: row.car.model,
     year: row.car.year,
     fuel: row.car.fuel,
     budget: row.analysis.budget,
@@ -68,7 +68,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     );
     options = rows.map((r) => ({
       id: r.analysis.id,
-      label: `${r.car.brand} ${shortCarName(r.car.model)} ${r.car.year}${
+      label: `${r.car.brand} ${r.car.model} ${r.car.year}${
         r.repeatCount > 1 ? ` ×${r.repeatCount}` : ""
       }`,
     }));

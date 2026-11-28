@@ -343,7 +343,7 @@ function CarHead({ car, score, label }: { car: CompareCar; score: number; label:
       <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-paper-night/60">
         {car.brand}
       </p>
-      <h3 className="mt-1 line-clamp-2 font-display text-2xl uppercase leading-none">
+      <h3 className="mt-1 break-words font-display text-2xl uppercase leading-tight">
         {car.model}
       </h3>
       <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-paper-night/60">

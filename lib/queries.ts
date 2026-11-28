@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { analyses, analysisQueue, cars, offers, runs, scores, type Completeness } from "./schema";
-import { carGroupKey } from "./pure";
+import { carGroupKey, isManualCar } from "./pure";
 import { composite, priceScore } from "./ranking";
 
 export type CarRow = typeof cars.$inferSelect;
@@ -104,7 +104,7 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
   const hidden = new Set(queued.map((q) => Number(q.id)).filter(Number.isInteger));
   const hiddenCars = new Set<number>();
   const latest = new Map<number, (typeof rows)[number]>();
-  for (const row of rows) {
+  for (const row of rows.filter((r) => !isManualCar(r.c.model))) {
     if (hidden.has(row.a.id)) hiddenCars.add(row.c.id);
     if (hiddenCars.has(row.c.id)) continue;
     if (!latest.has(row.c.id)) latest.set(row.c.id, row);

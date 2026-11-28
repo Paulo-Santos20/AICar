@@ -114,7 +114,7 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
                   </p>
                   <Link
                     href={`/analise/${row.id}`}
-                    className="block truncate font-display text-xl uppercase leading-tight hover:text-accent"
+                    className="block break-words font-display text-xl uppercase leading-tight hover:text-accent"
                   >
                     {row.model}
                   </Link>
