@@ -1,4 +1,7 @@
+import { AiChat } from "@/components/AiChat";
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
+import { chatKey } from "@/lib/chat";
+import { loadChatHistory } from "@/lib/chat-store";
 import { cleanDetails } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 
@@ -89,6 +92,9 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     }
   }
 
+  const key = pair ? chatKey("comparativo", pair.map((c) => c.id)) : null;
+  const chat = key ? await loadChatHistory(key, "comparativo") : [];
+
   return (
     <div className="patio min-h-[calc(100dvh-8rem)] text-paper-night">
       <div className="mx-auto w-full max-w-6xl px-5 pt-10">
@@ -112,6 +118,16 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
           selected={{ a: validA ? String(validA) : "", b: validB ? String(validB) : "" }}
           pair={pair}
         />
+
+        {pair && key && (
+          <AiChat
+            key={key}
+            scope="comparativo"
+            ids={pair.map((c) => c.id)}
+            initial={chat}
+            dark
+          />
+        )}
       </div>
     </div>
   );

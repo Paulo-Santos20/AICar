@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { gemini } from "./llm";
-import { batchWindow, extractJson } from "./pure";
+import { batchWindow, cleanDetails, consumoLabel, desempenhoLabel, extractJson } from "./pure";
 import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts";
 import { clamp, CRITERIA, median } from "./ranking";
 import { analyses, cars, offers, rankingState, scores } from "./schema";
@@ -34,6 +34,7 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
         budget: analyses.budget,
         median: analyses.marketMedian,
         fipe: analyses.fipePrice,
+        meta: analyses.meta,
         brand: cars.brand,
         model: cars.model,
         year: cars.year,
@@ -68,12 +69,19 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
     const priced = own
       .filter((o) => !o.auction && o.price && o.price > 0)
       .map((o) => o.price as number);
+    const details = cleanDetails(
+      (r.meta as { details?: unknown } | null)?.details,
+    );
     return {
       id: r.id,
       carro: `${r.brand} ${r.model} ${r.year}`,
       orcamento: Math.round(r.budget),
       fipe: r.fipe ? Math.round(r.fipe) : null,
       precoAtual: r.median ? Math.round(r.median) : null,
+      consumo: consumoLabel(details) ?? "n/d",
+      consumoFonte: details?.consumo?.fonte ?? "n/d",
+      desempenho: desempenhoLabel(details) ?? "n/d",
+      desempenhoFonte: details?.desempenho?.fonte ?? "n/d",
       notas: Object.fromEntries(
         scoreRows.filter((s) => s.analysisId === r.id).map((s) => [s.criterion, s.score]),
       ),
@@ -103,18 +111,24 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
         const analysisId = Number(update.analysisId);
         if (!ids.has(analysisId) || !Array.isArray(update.scores)) continue;
         for (const raw of update.scores) {
-          const item = raw as { id?: unknown; score?: unknown; rationale?: unknown };
+          const item = raw as {
+            id?: unknown;
+            score?: unknown;
+            rationale?: unknown;
+            confidence?: unknown;
+          };
           const criterion = String(item.id ?? "");
           if (!REVIEWED.includes(criterion)) continue;
           if (typeof item.score !== "number" || !Number.isFinite(item.score)) continue;
           const score = Math.round(clamp(item.score) * 10) / 10;
           const rationale = String(item.rationale ?? "").slice(0, 300);
+          const confidence = item.confidence === "baixa" ? "baixa" : "ia";
           await tx
             .insert(scores)
-            .values({ analysisId, criterion, score, rationale, confidence: "ia" })
+            .values({ analysisId, criterion, score, rationale, confidence })
             .onConflictDoUpdate({
               target: [scores.analysisId, scores.criterion],
-              set: { score, rationale, confidence: "ia" },
+              set: { score, rationale, confidence },
             });
           changed++;
         }

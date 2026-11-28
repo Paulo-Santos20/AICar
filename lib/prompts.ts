@@ -23,13 +23,18 @@ function searchBlock(hits: SearchHit[]) {
 }
 
 const DETAILS_BLOCK = `{
-    "consumo": {"cidade": 11.9, "estrada": 15.5, "fonte": "Inmetro"},
+    "consumo": {"cidade": 11.9, "estrada": 15.5, "fonte": "Inmetro — https://..."},
+    "desempenho": {"motor": "1.0 Turbo Flex 12V", "potencia": 116, "torque": 200, "zeroA100": 9.8, "velocidadeMax": 190, "peso": 1120, "fonte": "Quatro Rodas — https://..."},
     "ipva": {"percentual": 4, "valor": 2135, "estado": "SP"},
     "manutencao": {"revisao": 850, "pecas": "faixa média", "nota": 6.5},
     "observacoes": {"bons": ["..."], "ruins": ["..."]}
   }`;
 
-const DETAILS_RULES = `- consumo: km/l com gasolina, cidade e estrada, como Inmetro/revista publica. null sem número na fonte.
+const CONSUMO_RULES = `- consumo: km/l com gasolina, cidade e estrada, como Inmetro/PBEV ou revista publica. fonte = nome da publicação e a URL literal do resultado; null sem número na fonte.`;
+const DESEMPENHO_RULES = `- desempenho: motor (descrição curta), potencia em cv, torque em Nm, zeroA100 em SEGUNDOS, velocidadeMax em km/h, peso em kg. Se a fonte citar gasolina e etanol, use gasolina. fonte = nome e URL literal do resultado. null sem número na fonte. Não converta "0 a 100" em km/h nem invente velocidade.`;
+
+const DETAILS_RULES = `${CONSUMO_RULES}
+${DESEMPENHO_RULES}
 - ipva: alíquota anual (%) e valor em R$. estado só se a fonte citar. null sem número na fonte.
 - manutencao: revisao = R$ da revisão de 10 mil km; pecas = "baratas|média|caras"; nota 0-10.
 - observacoes: até 3 frases curtas em "bons" e 3 em "ruins", só o que aparece repetido nas fontes (fórum, dono, resenha). Não invente.
@@ -85,7 +90,7 @@ ANÁLISE ORIGINAL:
 ${JSON.stringify(research).slice(0, 9000)}
 
 Sua tarefa: corrigir notas claramente erradas e remover ofertas sem URL. Devolva o MESMO formato JSON:
-{"criteria":[{"id":"...","score":0-10,"rationale":"...","confidence":"alta|media|baixa"}],"offers":[{"title":"...","price":number|null,"url":"https://...","source":"..."}],"details":{"consumo":{"cidade":number|null,"estrada":number|null,"fonte":"..."},"ipva":{"percentual":number|null,"valor":number|null,"estado":"..."},"manutencao":{"revisao":number|null,"pecas":"...","nota":number|null},"observacoes":{"bons":["..."],"ruins":["..."]}},"notes":"o que você corrigiu"}
+{"criteria":[{"id":"...","score":0-10,"rationale":"...","confidence":"alta|media|baixa"}],"offers":[{"title":"...","price":number|null,"url":"https://...","source":"..."}],"details":{"consumo":{"cidade":number|null,"estrada":number|null,"fonte":"..."},"desempenho":{"motor":"...","potencia":number|null,"torque":number|null,"zeroA100":number|null,"velocidadeMax":number|null,"peso":number|null,"fonte":"..."},"ipva":{"percentual":number|null,"valor":number|null,"estado":"..."},"manutencao":{"revisao":number|null,"pecas":"...","nota":number|null},"observacoes":{"bons":["..."],"ruins":["..."]}},"notes":"o que você corrigiu"}
 
 Regras: mantenha os 8 critérios e o bloco details; notas com uma casa decimal; não invente URL nem número; se um valor estiver certo, devolva igual. Responda só o JSON.`;
 }
@@ -99,6 +104,18 @@ export const DETAILS_SCHEMA = {
       properties: {
         cidade: { type: "NUMBER", nullable: true },
         estrada: { type: "NUMBER", nullable: true },
+        fonte: { type: "STRING", nullable: true },
+      },
+    },
+    desempenho: {
+      type: "OBJECT",
+      properties: {
+        motor: { type: "STRING", nullable: true },
+        potencia: { type: "NUMBER", nullable: true },
+        torque: { type: "NUMBER", nullable: true },
+        zeroA100: { type: "NUMBER", nullable: true },
+        velocidadeMax: { type: "NUMBER", nullable: true },
+        peso: { type: "NUMBER", nullable: true },
         fonte: { type: "STRING", nullable: true },
       },
     },
@@ -129,7 +146,17 @@ export const DETAILS_SCHEMA = {
   required: ["consumo", "ipva", "manutencao", "observacoes"],
 };
 
-export function detailsPrompt(car: CarInput, hits: SearchHit[]) {
+export function detailsPrompt(
+  car: CarInput,
+  hits: SearchHit[],
+  focus: "full" | "consumo" | "desempenho" = "full",
+) {
+  const rules =
+    focus === "consumo"
+      ? `${CONSUMO_RULES}\n- Preencha só o bloco consumo; devolva null/[] nos demais.`
+      : focus === "desempenho"
+        ? `${DESEMPENHO_RULES}\n- Preencha só o bloco desempenho; devolva null/[] nos demais.`
+        : DETAILS_RULES;
   return `Você extrai custos e opiniões reais sobre um carro brasileiro. Use SOMENTE os resultados de busca abaixo e responda apenas com JSON.
 
 CARRO: ${car.brand} ${car.model} ${car.year}${car.fuel ? ` (${car.fuel})` : ""}
@@ -141,7 +168,7 @@ FORMATO EXATO:
 ${DETAILS_BLOCK}
 
 REGRAS:
-${DETAILS_RULES}`;
+${rules}`;
 }
 
 const RANKING_REVIEWED = CRITERIA.filter((c) => c.id !== "preco").map((c) => c.id);
@@ -163,6 +190,7 @@ export const RANKING_UPDATE_SCHEMA = {
                 id: { type: "STRING" },
                 score: { type: "NUMBER" },
                 rationale: { type: "STRING" },
+                confidence: { type: "STRING", nullable: true },
               },
               required: ["id", "score", "rationale"],
             },
@@ -185,11 +213,12 @@ RUBRICA (âncora absoluta de cada critério):
 ${anchors()}
 
 REGRAS:
-1. Responda só JSON: {"updates":[{"analysisId":n,"scores":[{"id":"criterio","score":0.0,"rationale":"1 frase em pt-BR citando a evidência"}]}]}.
+1. Responda só JSON: {"updates":[{"analysisId":n,"scores":[{"id":"criterio","score":0.0,"rationale":"1 frase em pt-BR citando a evidência","confidence":"baixa"}]}]}. Use "confidence":"baixa" SOMENTE quando o dado do critério estiver n/d; nos demais omita.
 2. Copie analysisId da lista. Nunca invente id nem critério. Não envie "preco": ele é calculado pelo sistema.
 3. Devolva uma nota e uma rationale PRÓPRIA para TODOS os critérios de TODOS os carros da lista.
 4. Notas com UMA casa decimal (ex.: 6.4, 7.8). Proibido concentrar em 0, 5 ou 10, e proibido repetir a mesma nota em todos os critérios.
 5. Revenda/liquidez: use ofertas.total, ofertas.leiloes e a distância entre precoAtual e fipe. Muitas ofertas e preço perto da FIPE = vende rápido, nota alta; poucas ofertas e deságio grande = nota baixa. A justificativa de revenda deve citar prazo de venda ou deságio — nunca copiar texto de preço dos outros critérios.
 6. Manutenção: peças baratas/revisão baixa = nota alta; peças caras ou defeito crônico = nota baixa.
-7. rationale curta, em português, citando o número que motivou a nota. Critérios permitidos: ${RANKING_REVIEWED.join(", ")}.`;
+7. Consumo e desempenho: USE os campos "consumo"/"desempenho" e cite "consumoFonte"/"desempenhoFonte" na rationale. Nunca diga que é econômico ou rápido sem número. Se o campo estiver "n/d", escreva "n/d" na justificativa, seja conservador e marque confidence "baixa".
+8. rationale curta, em português, citando o número que motivou a nota. Critérios permitidos: ${RANKING_REVIEWED.join(", ")}.`;
 }

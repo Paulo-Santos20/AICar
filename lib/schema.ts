@@ -162,6 +162,19 @@ export const analysisQueue = pgTable("analysis_queue", {
   error: text("error"),
 });
 
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    scope: text("scope").notNull(), // analise | comparativo
+    chatKey: text("chat_key").notNull(),
+    role: text("role").notNull(), // user | assistant
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("chat_messages_scope_key_id_idx").on(t.scope, t.chatKey, t.id)],
+);
+
 export type Car = typeof cars.$inferSelect;
 export type Analysis = typeof analyses.$inferSelect;
 export type Score = typeof scores.$inferSelect;

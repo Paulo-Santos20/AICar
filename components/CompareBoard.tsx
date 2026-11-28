@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { brl, dateBR } from "@/lib/format";
 import { exportUrl } from "@/lib/export";
-import { consumoLabel, type CarDetails } from "@/lib/pure";
+import { consumoLabel, desempenhoLabel, sourceHref, type CarDetails } from "@/lib/pure";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
 
 export type CompareOffer = {
@@ -423,6 +423,11 @@ function CriterionSide({
       {criterion === "consumo" && consumoLabel(car.details) && (
         <p className="mt-3 font-display text-xl leading-none">{consumoLabel(car.details)}</p>
       )}
+      {criterion === "desempenho" && desempenhoLabel(car.details) && (
+        <p className="mt-3 font-display text-base leading-snug">
+          {desempenhoLabel(car.details)}
+        </p>
+      )}
       <p className="mt-3 text-[12px] leading-snug text-paper-night/75">{text}</p>
       {detail?.confidence && (
         <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-paper-night/45">
@@ -503,6 +508,7 @@ function Offers({ car }: { car: CompareCar }) {
 function Usage({ car }: { car: CompareCar }) {
   const d = car.details;
   const consumo = consumoLabel(d);
+  const desempenho = desempenhoLabel(d);
   const ipva = d?.ipva;
   const manutencao = d?.manutencao;
   const obs = d?.observacoes;
@@ -531,7 +537,10 @@ function Usage({ car }: { car: CompareCar }) {
               : (manutencao?.pecas ?? "n/d")
           }
         />
+        <UsageRow label="desempenho" value={desempenho ?? "n/d"} />
         <UsageRow label="consumo" value={consumo ?? "n/d"} />
+        <UsageRow label="fonte consumo" value={<SourceCell value={d?.consumo?.fonte} />} />
+        <UsageRow label="fonte desempenho" value={<SourceCell value={d?.desempenho?.fonte} />} />
       </dl>
 
       {obs && (obs.bons.length > 0 || obs.ruins.length > 0) && (
@@ -560,7 +569,20 @@ function Usage({ car }: { car: CompareCar }) {
   );
 }
 
-function UsageRow({ label, value }: { label: string; value: string }) {
+function SourceCell({ value }: { value: string | null | undefined }) {
+  if (!value) return <>n/d</>;
+  const href = sourceHref(value);
+  const label = value.slice(0, 56);
+  return href ? (
+    <a href={href} target="_blank" rel="noreferrer noopener" className="text-accent underline">
+      {label}
+    </a>
+  ) : (
+    <>{label}</>
+  );
+}
+
+function UsageRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-paper-night/10 pb-2">
       <dt className="font-mono text-[9px] uppercase tracking-[0.14em] text-paper-night/50">

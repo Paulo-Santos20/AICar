@@ -94,6 +94,18 @@ const RESEARCH_SCHEMA = {
             fonte: { type: "STRING", nullable: true },
           },
         },
+        desempenho: {
+          type: "OBJECT",
+          properties: {
+            motor: { type: "STRING", nullable: true },
+            potencia: { type: "NUMBER", nullable: true },
+            torque: { type: "NUMBER", nullable: true },
+            zeroA100: { type: "NUMBER", nullable: true },
+            velocidadeMax: { type: "NUMBER", nullable: true },
+            peso: { type: "NUMBER", nullable: true },
+            fonte: { type: "STRING", nullable: true },
+          },
+        },
         ipva: {
           type: "OBJECT",
           properties: {
@@ -199,5 +211,32 @@ export async function groq(prompt: string): Promise<LlmResult> {
     return { text, sources: [] as string[] };
   });
 
+  return { ...value, model, slot: slot.slot, label: slot.label, attempts };
+}
+
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+
+/** Chat em texto com o Groq; `groq()` é só para respostas JSON do pipeline. */
+export async function chat(system: string, history: ChatMessage[]): Promise<LlmResult> {
+  const model = process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+  const { value, slot, attempts } = await withKeys("groq", async (s) => {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${s.key}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        max_tokens: 1200,
+        messages: [{ role: "system", content: system }, ...history],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await res.text();
+    if (!res.ok) throw new KeyError(res.status, body.slice(0, 300), retryAfterSeconds(res));
+    const data = JSON.parse(body);
+    const text: string = data.choices?.[0]?.message?.content ?? "";
+    if (!text.trim()) throw new Error("Groq devolveu resposta vazia");
+    return { text, sources: [] as string[] };
+  });
   return { ...value, model, slot: slot.slot, label: slot.label, attempts };
 }

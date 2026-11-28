@@ -1,10 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addOffer } from "@/app/actions";
+import { AiChat } from "@/components/AiChat";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
+import { chatKey } from "@/lib/chat";
+import { loadChatHistory } from "@/lib/chat-store";
 import { brl, dateBR, dateTimeBR } from "@/lib/format";
 import { exportUrl } from "@/lib/export";
-import { cleanDetails, consumoLabel, mileageBandLabel, OFFER_STATES } from "@/lib/pure";
+import {
+  cleanDetails,
+  consumoLabel,
+  desempenhoLabel,
+  mileageBandLabel,
+  OFFER_STATES,
+  sourceHref,
+} from "@/lib/pure";
 import { getAnalysis } from "@/lib/queries";
 import { CRITERIA } from "@/lib/ranking";
 
@@ -28,9 +38,14 @@ export default async function AnalysisPage({
     sources?: string[];
     review?: string;
     details?: unknown;
+    detailsFilledAt?: string;
+    consumoFilledAt?: string;
+    desempenhoFilledAt?: string;
   };
   const details = cleanDetails(meta.details);
   const consumo = consumoLabel(details);
+  const desempenho = desempenhoLabel(details);
+  const chat = await loadChatHistory(chatKey("analise", [analysis.id]), "analise");
   const completeness = analysis.completeness;
 
   return (
@@ -89,7 +104,7 @@ export default async function AnalysisPage({
           <h2 className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-2">
             custos e uso
           </h2>
-          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">ipva</p>
               <p className="mt-1 font-display text-xl leading-none">
@@ -122,10 +137,57 @@ export default async function AnalysisPage({
               <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">consumo</p>
               <p className="mt-1 font-display text-xl leading-none">{consumo ?? "n/d"}</p>
               <p className="mt-1 font-mono text-[10px] text-ink-2">
-                {details.consumo?.fonte ?? "fonte n/d"}
+                {details.consumo?.fonte ? (
+                  sourceHref(details.consumo.fonte) ? (
+                    <a
+                      href={sourceHref(details.consumo.fonte)!}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="text-accent underline"
+                    >
+                      {details.consumo.fonte}
+                    </a>
+                  ) : (
+                    details.consumo.fonte
+                  )
+                ) : (
+                  "fonte n/d"
+                )}
+              </p>
+            </div>
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">
+                desempenho
+              </p>
+              <p className="mt-1 font-display text-base leading-snug">{desempenho ?? "n/d"}</p>
+              <p className="mt-1 font-mono text-[10px] text-ink-2">
+                {details.desempenho?.fonte ? (
+                  sourceHref(details.desempenho.fonte) ? (
+                    <a
+                      href={sourceHref(details.desempenho.fonte)!}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="text-accent underline"
+                    >
+                      {details.desempenho.fonte}
+                    </a>
+                  ) : (
+                    details.desempenho.fonte
+                  )
+                ) : (
+                  "fonte n/d"
+                )}
               </p>
             </div>
           </div>
+
+          {(meta.detailsFilledAt || meta.consumoFilledAt || meta.desempenhoFilledAt) && (
+            <p className="mt-3 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">
+              captura: consumo {dateTimeBR(meta.consumoFilledAt ?? meta.detailsFilledAt)} ·
+              desempenho {dateTimeBR(meta.desempenhoFilledAt ?? meta.detailsFilledAt)} · fonte
+              linkada acima quando há URL
+            </p>
+          )}
 
           {details.observacoes &&
             (details.observacoes.bons.length > 0 || details.observacoes.ruins.length > 0) && (
@@ -206,6 +268,9 @@ export default async function AnalysisPage({
                       <>
                         {criterion.id === "consumo" && consumo && (
                           <span className="mr-2 font-display text-base">{consumo}</span>
+                        )}
+                        {criterion.id === "desempenho" && desempenho && (
+                          <span className="mr-2 font-display text-base">{desempenho}</span>
                         )}
                         {detail?.rationale || "sem justificativa registrada"}
                       </>
@@ -374,6 +439,8 @@ export default async function AnalysisPage({
           </div>
         )}
       </section>
+
+      <AiChat scope="analise" ids={[analysis.id]} initial={chat} />
     </div>
   );
 }

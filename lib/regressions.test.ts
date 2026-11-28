@@ -24,11 +24,18 @@ import {
   searchYear,
   shortCarName,
 } from "./pure.ts";
+import { chatIds, chatKey } from "./chat.ts";
 import { dateBR, dateTimeBR } from "./format.ts";
 import { cleanWeights, offerMedian } from "./ranking.ts";
-import { cleanDetails, consumoLabel, isManualCar } from "./pure.ts";
+import {
+  cleanDetails,
+  consumoLabel,
+  desempenhoLabel,
+  isManualCar,
+  sourceHref,
+} from "./pure.ts";
 import { csvCell, exportUrl, parseWeights, toCsv } from "./export.ts";
-import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
+import { detailsPrompt, RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
   const original = process.env.GEMINI_KEYS;
@@ -283,4 +290,54 @@ test("refresh do ranking exige rationale por critério e rubrica no prompt", () 
   assert.match(prompt, /uma casa decimal/i);
   assert.match(prompt, /vende em <15 dias sem deságio/);
   assert.match(prompt, /ofertas\.total/);
+  assert.match(prompt, /desempenhoFonte/);
+  assert.match(prompt, /confidence.*baixa/i);
+});
+
+test("desempenho saneia números e mostra 0-100 em segundos", () => {
+  const d = cleanDetails({
+    desempenho: {
+      motor: "1.0 Turbo Flex",
+      potencia: 116,
+      torque: "200 Nm",
+      zeroA100: "9,8 s",
+      velocidadeMax: 190,
+      peso: "1.120 kg",
+      fonte: "Quatro Rodas — https://quatrorodas.abril.com.br/testes",
+    },
+  });
+  assert.equal(
+    desempenhoLabel(d),
+    "1.0 Turbo Flex · 116 cv · 200 Nm · 0-100 em 9,8 s · 190 km/h · 1.120 kg · 10 kg/cv",
+  );
+  assert.equal(
+    sourceHref(d?.desempenho?.fonte),
+    "https://quatrorodas.abril.com.br/testes",
+  );
+  assert.equal(cleanDetails({ desempenho: { zeroA100: "abc" } }), null);
+  const longa = cleanDetails({
+    consumo: { cidade: 12, fonte: "Inmetro — https://exemplo.com.br/" + "a".repeat(200) },
+  });
+  assert.equal(longa?.consumo?.fonte?.endsWith("a".repeat(200)), true);
+});
+
+test("prompt de desempenho não confunde 0-100 com velocidade", () => {
+  const p = detailsPrompt(
+    { brand: "Toyota", model: "Yaris", year: 2020 },
+    [{ title: "teste", url: "https://x", content: "0 a 100 em 10,5 s" }],
+    "desempenho",
+  );
+  assert.match(p, /zeroA100 em SEGUNDOS/);
+  assert.match(p, /velocidadeMax em km\/h/);
+  assert.match(p, /Preencha só o bloco desempenho/);
+});
+
+test("chave do chat é estável e troca a ordem do comparativo não muda a conversa", () => {
+  assert.equal(chatKey("analise", [7]), "a:7");
+  assert.equal(chatKey("comparativo", [7, 12]), "c:7-12");
+  assert.equal(chatKey("comparativo", [12, 7]), "c:7-12");
+  assert.deepEqual(chatIds("comparativo", ["12", "7", "12"]), [7, 12]);
+  assert.deepEqual(chatIds("analise", ["7"]), [7]);
+  assert.equal(chatIds("analise", ["7", "8"]), null);
+  assert.equal(chatIds("comparativo", ["7"]), null);
 });

@@ -141,6 +141,15 @@ export function canonicalUrl(value: string | null): string | null {
 /** Custos e uso extraídos das fontes — tudo opcional: sem fonte, fica n/d. */
 export type CarDetails = {
   consumo?: { cidade: number | null; estrada: number | null; fonte: string | null };
+  desempenho?: {
+    motor: string | null;
+    potencia: number | null;
+    torque: number | null;
+    zeroA100: number | null;
+    velocidadeMax: number | null;
+    peso: number | null;
+    fonte: string | null;
+  };
   ipva?: { percentual: number | null; valor: number | null; estado: string | null };
   manutencao?: { revisao: number | null; pecas: string | null; nota: number | null };
   observacoes?: { bons: string[]; ruins: string[] };
@@ -188,9 +197,30 @@ export function cleanDetails(input: unknown): CarDetails | null {
   const c = {
     cidade: detailNumber(consumo.cidade, 50),
     estrada: detailNumber(consumo.estrada, 50),
-    fonte: detailText(consumo.fonte, 80),
+    fonte: detailText(consumo.fonte, 240),
   };
   if (c.cidade != null || c.estrada != null) out.consumo = c;
+
+  const p = obj("desempenho");
+  const perf = {
+    motor: detailText(p.motor, 80),
+    potencia: detailNumber(p.potencia, 1500),
+    torque: detailNumber(p.torque, 1500),
+    zeroA100: detailNumber(p.zeroA100, 60),
+    velocidadeMax: detailNumber(p.velocidadeMax, 500),
+    peso: detailNumber(p.peso, 6000),
+    fonte: detailText(p.fonte, 240),
+  };
+  if (
+    perf.motor ||
+    perf.potencia != null ||
+    perf.torque != null ||
+    perf.zeroA100 != null ||
+    perf.velocidadeMax != null ||
+    perf.peso != null
+  ) {
+    out.desempenho = perf;
+  }
 
   const i = {
     percentual: detailNumber(ipva.percentual, 10),
@@ -227,6 +257,30 @@ export function consumoLabel(details: CarDetails | null | undefined) {
     c.estrada != null ? `${n(c.estrada)} estrada` : null,
   ].filter(Boolean);
   return parts.length ? `${parts.join(" · ")} km/l` : null;
+}
+
+/** "1.0 Turbo · 116 cv · 200 Nm · 0-100 em 9,8 s · 190 km/h" — n/d se vazio. */
+export function desempenhoLabel(details: CarDetails | null | undefined) {
+  const p = details?.desempenho;
+  if (!p) return null;
+  const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const parts = [
+    p.motor,
+    p.potencia != null ? `${n(p.potencia)} cv` : null,
+    p.torque != null ? `${n(p.torque)} Nm` : null,
+    p.zeroA100 != null ? `0-100 em ${n(p.zeroA100)} s` : null,
+    p.velocidadeMax != null ? `${n(p.velocidadeMax)} km/h` : null,
+    p.peso != null
+      ? `${n(p.peso)} kg${p.potencia != null ? ` · ${Math.round(p.peso / p.potencia)} kg/cv` : ""}`
+      : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** Primeira URL de uma fonte em texto, para virar link na ficha. */
+export function sourceHref(source: string | null | undefined) {
+  const match = source?.match(/https?:\/\/\S+/);
+  return match ? match[0].replace(/[.),;]+$/, "") : null;
 }
 
 export function extractJson<T>(text: string): T {
