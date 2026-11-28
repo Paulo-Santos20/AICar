@@ -55,6 +55,18 @@ export function mileageFromText(text: string): number | null {
   return Number.isFinite(km) && km > 0 && km < 1_000_000 ? Math.round(km) : null;
 }
 
+/** Faixas de km escolhidas no registro manual de preço. */
+export const MILEAGE_BANDS = [
+  { value: "zero", label: "0 km" },
+  { value: "baixa", label: "baixa monta (até 30 mil km)" },
+  { value: "media", label: "média monta (30 a 80 mil km)" },
+  { value: "alta", label: "alta monta (acima de 80 mil km)" },
+] as const;
+
+export function mileageBandLabel(value: string | null | undefined) {
+  return MILEAGE_BANDS.find((b) => b.value === value)?.label ?? null;
+}
+
 /** Leilão/salvado não é comparável por preço — sinaliza, mas fica fora da mediana. */
 export function isAuction(text: string) {
   return /leil[aã]o|arrematad|lance|lote|salvad|sucata|recuper[aá]vel/i.test(text);

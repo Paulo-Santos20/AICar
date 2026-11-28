@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { isAuction, isPromotion, plausiblePrice } from "@/lib/pure";
+import { isAuction, isPromotion, MILEAGE_BANDS, plausiblePrice } from "@/lib/pure";
 import { offerMedian } from "@/lib/ranking";
 import { analyses, offers } from "@/lib/schema";
 
@@ -12,6 +12,8 @@ export async function addOffer(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const rawPrice = String(formData.get("price") ?? "");
   const rawUrl = String(formData.get("url") ?? "").trim();
+  const rawBand = String(formData.get("mileageBand") ?? "");
+  const band = MILEAGE_BANDS.find((b) => b.value === rawBand)?.value ?? null;
   if (!analysisId || !title) return;
 
   const d = db();
@@ -33,6 +35,7 @@ export async function addOffer(formData: FormData) {
     url,
     source: "manual",
     kind: "manual",
+    mileageBand: band,
     verified: Boolean(url),
     auction: isAuction(title),
     promotion: isPromotion(title),

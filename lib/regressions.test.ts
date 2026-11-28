@@ -9,6 +9,7 @@ import {
   extractJson,
   isAuction,
   isPromotion,
+  mileageBandLabel,
   mileageFromText,
   normalizeFipe,
   plausiblePrice,
@@ -104,6 +105,12 @@ test("km, leilão e promoção são lidos do anúncio", () => {
   assert.equal(isAuction("loja em Recife"), false);
   assert.equal(isPromotion("desconto de R$ 2.000"), true);
   assert.equal(isPromotion("anúncio da loja"), false);
+});
+
+test("faixa de km escolhida no formulário tem rótulo conhecido", () => {
+  assert.equal(mileageBandLabel("zero"), "0 km");
+  assert.equal(mileageBandLabel("media"), "média monta (30 a 80 mil km)");
+  assert.equal(mileageBandLabel("inexistente"), null);
 });
 
 test("completude vira porcentagem a partir de n/n", () => {

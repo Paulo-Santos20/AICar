@@ -3,7 +3,7 @@ import { addOffer } from "@/app/actions";
 import { NewAnalysis } from "@/components/NewAnalysis";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR } from "@/lib/format";
-import { completionPercent, shortCarName } from "@/lib/pure";
+import { completionPercent, MILEAGE_BANDS, shortCarName } from "@/lib/pure";
 import {
   analyzedCars,
   groupAnalyzedCars,
@@ -69,6 +69,19 @@ export default async function Home() {
               onde vi
             </span>
             <input className="field" name="title" placeholder="loja / site / cidade" required />
+          </label>
+          <label className="min-w-[180px] flex-1">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+              kilometragem
+            </span>
+            <select className="field" name="mileageBand" defaultValue="">
+              <option value="">km n/d</option>
+              {MILEAGE_BANDS.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="min-w-[200px] flex-1">
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">

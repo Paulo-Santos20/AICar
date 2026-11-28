@@ -104,6 +104,7 @@ export const offers = pgTable("offers", {
   verified: boolean("verified").notNull().default(false),
   condition: text("condition"), // usado | seminovo | novo
   mileageKm: integer("mileage_km"),
+  mileageBand: text("mileage_band"), // zero | baixa | media | alta
   auction: boolean("auction").notNull().default(false),
   promotion: boolean("promotion").notNull().default(false),
   capturedAt: timestamp("captured_at", { withTimezone: true }).defaultNow().notNull(),
