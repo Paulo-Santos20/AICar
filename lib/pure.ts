@@ -33,7 +33,46 @@ export function priceFromSnippet(text: string): number | null {
 export function plausiblePrice(price: number | null, fipe: number | null) {
   if (!price || price <= 0) return false;
   if (!fipe || fipe <= 0) return price >= 5000 && price <= 5_000_000;
-  return price >= fipe * 0.5 && price <= fipe * 2;
+  return price >= fipe * 0.8 && price <= fipe * 1.25;
+}
+
+/** Página de busca por ano/faixa ("até 2021", "preço até 150 mil") não é anúncio. */
+export function isAggregator(text: string) {
+  return /pre[çc]oate|at[ée][.\s-]*20\d{2}|a partir de r\$|comprar carro[^.]*at[ée]/i.test(text);
+}
+
+/** Anúncio tem que ser da mesma família, ano (±1), motor e câmbio da versão pedida. */
+export function offerMatchesCar(car: { model: string; year: number }, text: string) {
+  const hay = text.toLowerCase();
+  const model = car.model.toLowerCase();
+  if (!hay.includes(model.split(" ")[0])) return false;
+  const wantsAuto = /\baut\b|\bcvt\b/.test(model);
+  const wantsManual = /\bmec\b|\bmanual\b/.test(model);
+  if (wantsAuto !== wantsManual) {
+    const hasManual = /\bmec\b|\bmanual\b/.test(hay);
+    const hasAuto = /\baut\b|\bcvt\b/.test(hay);
+    if (wantsManual && !hasManual) return false;
+    if (wantsAuto && hasManual && !hasAuto) return false;
+  }
+  const engine = model.match(/\b\d\.\d\b/)?.[0];
+  if (engine && !hay.includes(engine)) return false;
+  const years = [...hay.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
+  if (years.length && !years.some((y) => Math.abs(y - car.year) <= 1)) return false;
+  return true;
+}
+
+/** Preço do carro na página: chamariz fora da faixa, Centro dos preços restantes. */
+export function priceForListing(text: string, model: string, fipe: number | null): number | null {
+  const at = text.toLowerCase().indexOf(model.toLowerCase().split(" ")[0]);
+  if (at < 0) return null;
+  const prices = [...text.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})+|\d{4,})(?:,\d{2})?/g)]
+    .filter((m) => (m.index ?? 0) - at >= 0 && (m.index ?? 0) - at < 400)
+    .map((m) => Math.round(Number(m[1].replace(/\./g, ""))))
+    .filter((p) => plausiblePrice(p, fipe))
+    .sort((a, b) => a - b);
+  if (!prices.length) return null;
+  const mid = Math.floor(prices.length / 2);
+  return prices.length % 2 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2;
 }
 
 export type CarCondition = "usado" | "seminovo" | "novo";
@@ -236,7 +275,15 @@ export function cleanDetails(input: unknown): CarDetails | null {
   };
   if (m.revisao != null || m.pecas != null) out.manutencao = m;
 
-  const o = { bons: detailList(observacoes.bons), ruins: detailList(observacoes.ruins) };
+  // Ausência de item incomum na categoria não é defeito do carro.
+  const missingItem = /aus[êe]ncia|falta|sem|n[ãa]o (vem|tem|possui)/i;
+  const categoryNoise = /teto solar|adas|assist[êe]ncia|computador de bordo|sensor|limpador autom[aá]tico/i;
+  const o = {
+    bons: detailList(observacoes.bons),
+    ruins: detailList(observacoes.ruins).filter(
+      (s) => !(missingItem.test(s) && categoryNoise.test(s)),
+    ),
+  };
   if (o.bons.length || o.ruins.length) out.observacoes = o;
 
   return Object.keys(out).length ? out : null;
@@ -295,6 +342,30 @@ export function extractJson<T>(text: string): T {
 /** A FIPE devolve `codigo` ora string, ora number. */
 export function normalizeFipe<T extends { codigo: unknown }>(rows: T[]) {
   return rows.map((r) => ({ ...r, codigo: String(r.codigo) }));
+}
+
+/** Compara rótulos de carro digitados com os salvos, ignorando acento e pontuação. */
+export function carKey(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/gi, "")
+    .toLocaleLowerCase("pt-BR");
+}
+
+/** Casa o rótulo digitado no campo de preço com um carro já analisado. */
+export function matchCarLabel<T extends { brand: string; model: string; year: number }>(
+  rows: T[],
+  text: string,
+): T | undefined {
+  const typed = carKey(text);
+  if (!typed) return undefined;
+  const tokens = typed.match(/\d+|[a-z]+/g) ?? [];
+  const label = (r: T) => carKey(`${r.brand} ${r.model} ${r.year}`);
+  return (
+    rows.find((r) => label(r) === typed) ??
+    rows.find((r) => tokens.length > 0 && tokens.every((t) => label(r).includes(t)))
+  );
 }
 
 export type PickedCar = {

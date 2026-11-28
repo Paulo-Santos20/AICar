@@ -1,7 +1,8 @@
-import { brands, models, price, years } from "@/lib/fipe";
+import { brands, models, modelsByYear, price, years } from "@/lib/fipe";
 
 const NUM = /^\d+$/;
 const YEAR = /^[\d-]{2,10}$/;
+const FULL_YEAR = /^(19|20)\d{2}$/;
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -14,6 +15,19 @@ export async function GET(request: Request) {
     if (!NUM.test(brand)) return Response.json({ error: "brand inválido" }, { status: 400 });
 
     if (kind === "models") return Response.json(await models(brand));
+
+    if (kind === "models-by-year") {
+      const wantedYear = params.get("year") ?? "";
+      if (!FULL_YEAR.test(wantedYear)) {
+        return Response.json({ error: "ano inválido" }, { status: 400 });
+      }
+      const found = await modelsByYear(
+        brand,
+        Number(wantedYear),
+        params.get("q") ?? "",
+      );
+      return Response.json(found);
+    }
 
     const model = params.get("model") ?? "";
     if (!NUM.test(model)) return Response.json({ error: "model inválido" }, { status: 400 });

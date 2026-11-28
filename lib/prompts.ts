@@ -30,14 +30,14 @@ const DETAILS_BLOCK = `{
     "observacoes": {"bons": ["..."], "ruins": ["..."]}
   }`;
 
-const CONSUMO_RULES = `- consumo: km/l com gasolina, cidade e estrada, como Inmetro/PBEV ou revista publica. fonte = nome da publicação e a URL literal do resultado; null sem número na fonte.`;
+const CONSUMO_RULES = `- consumo: km/l com gasolina, cidade e estrada. Use SOMENTE medição oficial Inmetro/PBEV ou teste publicado (Quatro Rodas etc.) com URL. NUNCA use "relatos de proprietários", estimativa ou opinião de fórum como fonte. Sem os dois números com gasolina na fonte, devolva null. fonte = nome da publicação e a URL literal do resultado.`;
 const DESEMPENHO_RULES = `- desempenho: motor (descrição curta), potencia em cv, torque em Nm, zeroA100 em SEGUNDOS, velocidadeMax em km/h, peso em kg. Se a fonte citar gasolina e etanol, use gasolina. fonte = nome e URL literal do resultado. null sem número na fonte. Não converta "0 a 100" em km/h nem invente velocidade.`;
 
 const DETAILS_RULES = `${CONSUMO_RULES}
 ${DESEMPENHO_RULES}
-- ipva: alíquota anual (%) e valor em R$. estado só se a fonte citar. null sem número na fonte.
+- ipva: alíquota anual (%) e valor em R$ no estado citado pela fonte; se a fonte omitir o estado, use Pernambuco (2,4% da FIPE de referência).
 - manutencao: revisao = R$ da revisão de 10 mil km; pecas = "baratas|média|caras"; nota 0-10.
-- observacoes: até 3 frases curtas em "bons" e 3 em "ruins", só o que aparece repetido nas fontes (fórum, dono, resenha). Não invente.
+- observacoes: até 3 frases curtas em "bons" e 3 em "ruins", só o que aparece repetido nas fontes. NUNCA liste como defeito a ausência de item incomum na categoria (teto solar, ADAS, sensores, computador de bordo em carro com painel digital). Sem ponto ruim concreto, devolva [].
 - Bloco sem evidência: devolva null nos campos e [] nas listas.`;
 
 export function researchPrompt(
@@ -150,6 +150,7 @@ export function detailsPrompt(
   car: CarInput,
   hits: SearchHit[],
   focus: "full" | "consumo" | "desempenho" = "full",
+  fipe: number | null = null,
 ) {
   const rules =
     focus === "consumo"
@@ -160,6 +161,7 @@ export function detailsPrompt(
   return `Você extrai custos e opiniões reais sobre um carro brasileiro. Use SOMENTE os resultados de busca abaixo e responda apenas com JSON.
 
 CARRO: ${car.brand} ${car.model} ${car.year}${car.fuel ? ` (${car.fuel})` : ""}
+${fipe ? `FIPE DE REFERÊNCIA: R$ ${fipe.toFixed(0)} (use para o IPVA de Pernambuco quando a fonte omitir o estado)` : ""}
 
 RESULTADOS DE BUSCA:
 ${searchBlock(hits)}

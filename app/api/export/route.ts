@@ -44,6 +44,7 @@ const HEADER = [
   "pontos_bons",
   "pontos_ruins",
   "resumo",
+  "ofertas_dominios",
   "ofertas",
   "atualizado_em",
 ];
@@ -98,6 +99,7 @@ function carRow(pos: number, row: Row, weights: Record<string, number>) {
     details?.observacoes?.bons.join(" · ") ?? "",
     details?.observacoes?.ruins.join(" · ") ?? "",
     meta.summary ?? "",
+    [...new Set(offers.map((o) => o.source).filter(Boolean))].join(" / ") || "n/d",
     offers
       .map((o) =>
         [
@@ -149,11 +151,15 @@ export async function GET(request: Request) {
     filename = `carai-ranking-${new Date().toISOString().slice(0, 10)}.csv`;
   }
 
-  return new Response(toCsv([HEADER, ...rows.map((row, i) => carRow(i + 1, row, weights))]), {
-    headers: {
-      "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="${filename}"`,
-      "cache-control": "no-store",
+  const nd = (v: unknown) => (v == null || v === "" ? "n/d" : v);
+  return new Response(
+    toCsv([HEADER, ...rows.map((row, i) => carRow(i + 1, row, weights).map(nd))]),
+    {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="${filename}"`,
+        "cache-control": "no-store",
+      },
     },
-  });
+  );
 }

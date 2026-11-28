@@ -3,12 +3,14 @@ import { db } from "./db";
 import { brl } from "./format";
 import {
   canonicalUrl,
+  isAggregator,
   isAuction,
   isPromotion,
   mileageFromText,
+  offerMatchesCar,
   plausiblePrice,
   priceCondition,
-  priceFromSnippet,
+  priceForListing,
   type CarCondition,
 } from "./pure";
 import { offerMedian } from "./ranking";
@@ -60,12 +62,14 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     const errors: unknown[] = [];
     const area = AREAS[new Date().getUTCHours() % AREAS.length];
     const groups = await Promise.all(
-      SEARCHES.map(async ({ term, condition }) => {
-        const query = `${row.c.brand} ${row.c.model} ${row.c.year} ${term} preço anúncio loja ${area}`;
+      SEARCHES.map(async ({ term, condition }, i) => {
+        // Cada condição mira um site diferente; `prefer` ainda deixa os demais entrar.
+        const site = DOMAINS[(analysisId + i * 2) % DOMAINS.length];
+        const query = `site:${site} ${row.c.brand} ${row.c.model} ${row.c.year} ${term} preço anúncio loja ${area}`;
         try {
           return {
             condition,
-            hits: await webSearch(query, 8, {
+            hits: await webSearch(query, 10, {
               domains: DOMAINS,
               country: "brazil",
               maxAgeHours: 24,
@@ -80,23 +84,29 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     );
 
     const seen = new Set<string>();
+    const perDomain = new Map<string, number>();
     const fresh: (typeof offersTable.$inferInsert)[] = [];
-    const modelKey = row.c.model.split(" ")[0].toLowerCase();
     for (const group of groups) {
       let picked = 0;
       for (const hit of group.hits) {
         if (picked >= 4) break; // 4 por condição: nenhuma das três domina a mediana.
         const url = canonicalUrl(hit.url);
         if (!url || seen.has(url)) continue;
-        if (!DOMAINS.some((d) => new URL(url).hostname.endsWith(d))) continue;
+        const host = new URL(url).hostname.replace(/^www\./, "");
+        if (!DOMAINS.some((d) => host.endsWith(d))) continue;
         // Tabela FIPE é referência, não anúncio de loja.
         if (/tabela-fipe|fipe\./i.test(url)) continue;
         const text = `${hit.title} ${hit.content}`;
-        if (!text.toLowerCase().includes(modelKey)) continue;
-        const price = priceFromSnippet(text) ?? priceFromSnippet(hit.raw ?? "");
+        if (isAggregator(`${text} ${hit.url}`)) continue;
+        if (!offerMatchesCar({ model: row.c.model, year: row.c.year }, text)) continue;
+        const price =
+          priceForListing(text, row.c.model, row.a.fipePrice) ??
+          priceForListing(hit.raw ?? "", row.c.model, row.a.fipePrice);
         if (!plausiblePrice(price, row.a.fipePrice)) continue;
+        if ((perDomain.get(host) ?? 0) >= 2) continue; // no máximo 2 ofertas por site.
         seen.add(url);
         picked++;
+        perDomain.set(host, (perDomain.get(host) ?? 0) + 1);
         const mileageKm = mileageFromText(text) ?? mileageFromText(hit.raw ?? "");
         const condition = priceCondition(text, group.condition, mileageKm);
         fresh.push({
@@ -104,7 +114,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
           title: hit.title.slice(0, 180) || `Anúncio ${condition}`,
           price,
           url: hit.url,
-          source: `tavily:${condition}`,
+          source: host,
           condition,
           mileageKm,
           auction: isAuction(text),
@@ -117,7 +127,11 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     }
     const offers = fresh;
     const manual = await db()
-      .select({ price: offersTable.price, auction: offersTable.auction })
+      .select({
+        price: offersTable.price,
+        auction: offersTable.auction,
+        source: offersTable.source,
+      })
       .from(offersTable)
       .where(and(eq(offersTable.analysisId, analysisId), eq(offersTable.kind, "manual")));
     if (!offers.length && !manual.length) {
@@ -127,6 +141,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     const auctions = offers.filter((o) => o.auction).length;
     const promos = offers.filter((o) => o.promotion).length;
     const withKm = offers.filter((o) => o.mileageKm != null).length;
+    const sites = [...new Set(fresh.map((o) => o.source))].join("/") || "nenhum";
     const marketMedian = offerMedian([...offers, ...manual], row.a.fipePrice);
     const prior = row.a.completeness;
     const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
@@ -172,7 +187,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         analysisId,
         provider: "tavily",
         status: "ok",
-        detail: `usado/seminovo/0km · ${offers.length} anúncio(s) · ${manual.length} manual(is) na mediana · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · mediana ${brl(marketMedian)} · ${area} · ${DOMAINS.map((d) => d.split(".")[0]).join("/")}`,
+        detail: `usado/seminovo/0km · ${offers.length} anúncio(s) · ${manual.length} manual(is) na mediana · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · sites ${sites} · mediana ${brl(marketMedian)} · ${area}`,
       });
     });
     return marketMedian;

@@ -50,13 +50,22 @@ export default async function Home() {
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
               carro
             </span>
-            <select name="analysisId" className="field" required>
+            <input
+              className="field"
+              name="analysisId"
+              list="carai-carros"
+              autoComplete="off"
+              placeholder="digite ou escolha o carro"
+              required
+            />
+            <datalist id="carai-carros">
               {rows.map((r) => (
-                <option key={r.analysis.id} value={r.analysis.id}>
-                  {r.car.brand} {r.car.model} · {r.car.year}
-                </option>
+                <option
+                  key={r.analysis.id}
+                  value={`${r.car.brand} ${r.car.model} · ${r.car.year}`}
+                />
               ))}
-            </select>
+            </datalist>
           </label>
           <label className="w-32">
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">

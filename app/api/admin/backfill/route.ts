@@ -27,10 +27,12 @@ async function backfill(request: Request) {
   const mode: Mode =
     raw === "costs" || raw === "consumo" || raw === "desempenho" ? raw : "full";
   const limit = Math.min(Math.max(Number(params.get("limit")) || 3, 1), 8);
+  const force = params.get("force") === "1";
+  const offset = Math.max(Number(params.get("offset")) || 0, 0);
   const d = db();
 
   const ranking = sql`${analyses.status} in ('complete', 'partial') and ${cars.model} not ilike '%mec.%' and ${cars.model} not ilike '%manual%'`;
-  const missing =
+  const missingByMode =
     mode === "consumo"
       ? sql`${ranking} and ${analyses.meta}->'consumoFilledAt' is null and (${analyses.meta}->'details'->'consumo'->>'cidade' is null or ${analyses.meta}->'details'->'consumo'->>'fonte' is null)`
       : mode === "desempenho"
@@ -38,6 +40,8 @@ async function backfill(request: Request) {
         : mode === "costs"
           ? sql`${analyses.meta}->'detailsFilledAt' is null`
           : sql`${analyses.meta}->'details' is null`;
+  // force=1 reescreve o bloco mesmo com marcador: usado para corrigir dados antigos.
+  const missing = force ? ranking : missingByMode;
 
   const rows = await d
     .select({ a: analyses, c: cars })
@@ -45,7 +49,8 @@ async function backfill(request: Request) {
     .innerJoin(cars, eq(analyses.carId, cars.id))
     .where(missing)
     .orderBy(analyses.id)
-    .limit(limit);
+    .limit(limit)
+    .offset(offset);
 
   const done: number[] = [];
   const failed: { id: number; error: string }[] = [];
@@ -62,11 +67,11 @@ async function backfill(request: Request) {
     try {
       const query =
         mode === "consumo"
-          ? `${c.brand} ${c.model} ${c.year} ${c.fuel ?? ""} consumo cidade estrada gasolina km/l Inmetro PBEV`
+          ? `${c.brand} ${c.model} ${c.year} ${c.fuel ?? ""} consumo cidade estrada gasolina Inmetro PBEV km/l ficha técnica`
           : mode === "desempenho"
             ? `${c.brand} ${c.model} ${c.year} ficha técnica potência cv torque Nm 0 a 100 segundos velocidade máxima km/h peso`
             : mode === "costs"
-              ? `${c.brand} ${c.model} ${c.year} revisão 10.000 km valor tabela manutenção IPVA alíquota`
+              ? `${c.brand} ${c.model} ${c.year} revisão 10.000 km valor tabela manutenção IPVA Pernambuco alíquota`
               : `${c.brand} ${c.model} ${c.year} consumo cidade estrada ipva revisão manutenção problemas defeitos`;
       const hits = await webSearch(query, 6);
       const g = await gemini(
@@ -74,6 +79,7 @@ async function backfill(request: Request) {
           { brand: c.brand, model: c.model, year: c.year, fuel: c.fuel },
           hits,
           mode === "consumo" || mode === "desempenho" ? mode : "full",
+          a.fipePrice,
         ),
         DETAILS_SCHEMA,
         2000,
@@ -108,21 +114,28 @@ async function backfill(request: Request) {
             },
           }) ?? previous;
       } else if (mode === "costs") {
+        // Sem fonte, IPVA é PE 2,4% da FIPE — número determinístico, não chute da IA.
+        const ipva =
+          found.ipva?.valor != null
+            ? found.ipva
+            : previous.ipva?.valor != null
+              ? previous.ipva
+              : {
+                  percentual: 2.4,
+                  valor: a.fipePrice ? Math.round(a.fipePrice * 0.024) : null,
+                  estado: "PE",
+                };
         details =
           cleanDetails({
             consumo: previous.consumo,
             desempenho: previous.desempenho,
-            ipva: {
-              percentual: previous.ipva?.percentual ?? found.ipva?.percentual ?? null,
-              valor: previous.ipva?.valor ?? found.ipva?.valor ?? null,
-              estado: previous.ipva?.estado ?? found.ipva?.estado ?? null,
-            },
+            ipva,
             manutencao: {
               revisao: previous.manutencao?.revisao ?? found.manutencao?.revisao ?? null,
               pecas: previous.manutencao?.pecas ?? found.manutencao?.pecas ?? null,
               nota: previous.manutencao?.nota ?? found.manutencao?.nota ?? null,
             },
-            observacoes: previous.observacoes,
+            observacoes: found.observacoes ?? previous.observacoes,
           }) ?? previous;
       } else {
         details = found;

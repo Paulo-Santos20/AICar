@@ -5,6 +5,7 @@ const BASE = "https://parallelum.com.br/fipe/api/v1/carros";
 export type FipeBrand = { codigo: string; nome: string };
 export type FipeModel = { codigo: string; nome: string };
 export type FipeYear = { codigo: string; nome: string };
+export type FipeModelYear = FipeModel & { yearCode: string; yearName: string };
 export type FipePrice = {
   price: number;
   brand: string;
@@ -52,6 +53,41 @@ export async function models(brand: string): Promise<FipeModel[]> {
 
 export async function years(brand: string, model: string): Promise<FipeYear[]> {
   return normalizeFipe(await get<FipeYear[]>(`/marcas/${brand}/modelos/${model}/anos`));
+}
+
+/**
+ * Modelos da marca que têm o ano pedido, já com o código do ano.
+ * A FIPE lista ~600 modelos por marca, então só os que batem com o texto
+ * digitado são consultados (o datalist pede 2 letras antes de buscar).
+ */
+export async function modelsByYear(
+  brand: string,
+  year: number,
+  query: string,
+  limit = 12,
+): Promise<FipeModelYear[]> {
+  const q = brandKey(query);
+  if (q.length < 2) return [];
+  const candidates = (await models(brand))
+    .filter((m) => brandKey(m.nome).includes(q))
+    .slice(0, limit);
+  let failures = 0;
+  const found = await mapLimit(candidates, 4, async (m) => {
+    try {
+      const list = await years(brand, m.codigo);
+      const foundYear = list.find((y) => y.codigo.split("-")[0] === String(year));
+      return foundYear
+        ? { ...m, yearCode: foundYear.codigo, yearName: foundYear.nome }
+        : null;
+    } catch {
+      failures++;
+      return null;
+    }
+  });
+  if (candidates.length && failures === candidates.length) {
+    throw new Error("FIPE indisponível agora");
+  }
+  return found.filter((m): m is FipeModelYear => m !== null);
 }
 
 export type ResolvedCar = {

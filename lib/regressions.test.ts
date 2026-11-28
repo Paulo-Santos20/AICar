@@ -10,15 +10,19 @@ import {
   completionPercent,
   extractJson,
   familyName,
+  isAggregator,
   isAuction,
   isPromotion,
+  matchCarLabel,
   mileageBandFromKm,
   mileageBandLabel,
   mileageFromText,
   normalizeFipe,
+  offerMatchesCar,
   offerState,
   plausiblePrice,
   priceCondition,
+  priceForListing,
   priceFromSnippet,
   rateWindow,
   searchYear,
@@ -106,11 +110,35 @@ test("preço do anúncio é lido do trecho e validado contra a FIPE", () => {
   assert.equal(plausiblePrice(58506, 58000), true);
   assert.equal(plausiblePrice(9000, 58000), false);
   assert.equal(plausiblePrice(120000, 58000), false);
+  assert.equal(plausiblePrice(41990, 70710), false); // preço-chamariz de página de busca
+  assert.equal(plausiblePrice(68900, 70710), true);
   assert.equal(priceCondition("Onix seminovo 2021", "usado"), "seminovo");
   assert.equal(priceCondition("Onix usado", "novo"), "usado");
   assert.equal(priceCondition("Onix zero km", "usado"), "novo");
   assert.equal(priceCondition("Onix zero km, 84.000 km", "novo", 84000), "seminovo");
   assert.equal(priceCondition("Onix 60.000 km", "novo", 60000), "seminovo");
+});
+
+test("só entra o anúncio da versão pedida; agregador e preço-chamariz fora", () => {
+  const etios = { model: "ETIOS X Sedan 1.5 Flex 16V 5p Aut.", year: 2021 };
+  assert.equal(isAggregator("Etios até 2021 - veja modelos"), true);
+  assert.equal(isAggregator("Etios X Sedan 1.5 Aut. 2021 em Recife"), false);
+  // Listing de loja com anúncios reais não é página "até 20xx".
+  assert.equal(isAggregator("Toyota Etios Usados, seminovos e Novos PE"), false);
+  assert.equal(offerMatchesCar(etios, "Etios X Sedan 1.5 Aut. 2021 usado"), true);
+  assert.equal(offerMatchesCar(etios, "Etios X Sedan 1.5 Mec. 2021 usado"), false);
+  assert.equal(offerMatchesCar(etios, "Etios X Sedan 1.3 Aut. 2021 usado"), false);
+  assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2019 usado"), false);
+  assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2022 usado"), true);
+  assert.equal(
+    priceForListing("Etios X Sedan 1.5 Aut. 2021 por R$ 68.900,00 em Recife", etios.model, 70710),
+    68900,
+  );
+  assert.equal(
+    priceForListing("Etios 2021 a partir de R$ 41.990 e R$ 68.900", etios.model, 70710),
+    68900,
+  );
+  assert.equal(priceForListing("sem preço", etios.model, 70710), null);
 });
 
 test("km, leilão e promoção são lidos do anúncio", () => {
@@ -154,6 +182,29 @@ test("mediana aceita manual sem URL, ignora leilão e preço fora da FIPE", () =
     50_000,
   );
   assert.equal(offerMedian([{ price: 48_000 }, { price: 52_000 }], fipe), 50_000);
+  const fipeEtios = 70_710;
+  assert.equal(
+    offerMedian(
+      [
+        { price: 60_000, source: "olx.com.br" },
+        { price: 62_000, source: "olx.com.br" },
+      ],
+      fipeEtios,
+    ),
+    fipeEtios,
+  );
+  assert.equal(
+    offerMedian(
+      [
+        { price: 60_000, source: "olx.com.br" },
+        { price: 68_000, source: "webmotors.com.br" },
+      ],
+      fipeEtios,
+    ),
+    64_000,
+  );
+  // Preço digitado pelo usuário continua valendo sozinho.
+  assert.equal(offerMedian([{ price: 58_900, source: "manual" }], fipeEtios), 58_900);
 });
 
 test("busca usa ano mínimo quando o ano exato não importa", () => {
@@ -173,6 +224,17 @@ test("nome curto remove ruído da FIPE e mantém motor e câmbio", () => {
   );
   assert.equal(familyName("YARIS X-WAY Connect 1.5 Flex 16V 5p Aut."), "Yaris");
   assert.equal(familyName("208 Active 1.0 Turbo 200 5p Aut."), "208");
+});
+
+test("campo de preço aceita carro digitado ou da lista", () => {
+  const rows = [
+    { id: 86, brand: "Toyota", model: "ETIOS X Sedan 1.5 Aut.", year: 2021 },
+    { id: 15, brand: "Toyota", model: "YARIS XL Plus 1.5 Aut.", year: 2022 },
+  ];
+  assert.equal(matchCarLabel(rows, "Toyota Etios X Sedan 1.5 Aut. · 2021")?.id, 86);
+  assert.equal(matchCarLabel(rows, "toyota etios 2021")?.id, 86);
+  assert.equal(matchCarLabel(rows, "YARIS 2022")?.id, 15);
+  assert.equal(matchCarLabel(rows, "Honda Civic 2020"), undefined);
 });
 
 test("agrupamento junta só fichas do mesmo carro, não versões parecidas", () => {
@@ -330,6 +392,24 @@ test("prompt de desempenho não confunde 0-100 com velocidade", () => {
   assert.match(p, /zeroA100 em SEGUNDOS/);
   assert.match(p, /velocidadeMax em km\/h/);
   assert.match(p, /Preencha só o bloco desempenho/);
+});
+
+test("prompt exige consumo medido e IPVA de Pernambuco quando a fonte omite", () => {
+  const p = detailsPrompt({ brand: "Toyota", model: "Etios", year: 2021 }, [], "full", 70_710);
+  assert.match(p, /NUNCA use "relatos de proprietários"/);
+  assert.match(p, /Pernambuco \(2,4%/);
+  assert.match(p, /FIPE DE REFERÊNCIA: R\$ 70710/);
+  assert.match(p, /NUNCA liste como defeito/);
+});
+
+test("observações não acusam ausência de item incomum na categoria", () => {
+  const d = cleanDetails({
+    observacoes: {
+      bons: ["econômico"],
+      ruins: ["Falta de computador de bordo", "Ausência de teto solar", "Câmbio de 4 marchas"],
+    },
+  });
+  assert.deepEqual(d?.observacoes?.ruins, ["Câmbio de 4 marchas"]);
 });
 
 test("chave do chat é estável e troca a ordem do comparativo não muda a conversa", () => {

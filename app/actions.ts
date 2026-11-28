@@ -5,16 +5,17 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import {
   isAuction,
+  matchCarLabel,
   isPromotion,
   mileageBandFromKm,
   offerState,
   plausiblePrice,
 } from "@/lib/pure";
 import { offerMedian } from "@/lib/ranking";
-import { analyses, offers } from "@/lib/schema";
+import { analyses, cars, offers } from "@/lib/schema";
 
 export async function addOffer(formData: FormData) {
-  const analysisId = Number(formData.get("analysisId"));
+  let analysisId = Number(formData.get("analysisId"));
   const title = String(formData.get("title") ?? "").trim();
   const rawPrice = String(formData.get("price") ?? "");
   const rawUrl = String(formData.get("url") ?? "").trim();
@@ -26,11 +27,31 @@ export async function addOffer(formData: FormData) {
   if (!analysisId || !title) return;
 
   const d = db();
-  const [exists] = await d
-    .select({ id: analyses.id, fipe: analyses.fipePrice })
-    .from(analyses)
-    .where(eq(analyses.id, analysisId))
-    .limit(1);
+  let exists: { id: number; fipe: number | null } | undefined;
+  if (analysisId) {
+    [exists] = await d
+      .select({ id: analyses.id, fipe: analyses.fipePrice })
+      .from(analyses)
+      .where(eq(analyses.id, analysisId))
+      .limit(1);
+  } else {
+    // Campo livre: aceita o rótulo da lista ou parte dele (marca/modelo/ano).
+    const all = await d
+      .select({
+        id: analyses.id,
+        fipe: analyses.fipePrice,
+        brand: cars.brand,
+        model: cars.model,
+        year: cars.year,
+      })
+      .from(analyses)
+      .innerJoin(cars, eq(analyses.carId, cars.id));
+    const hit = matchCarLabel(all, String(formData.get("analysisId") ?? ""));
+    if (hit) {
+      analysisId = hit.id;
+      exists = { id: hit.id, fipe: hit.fipe };
+    }
+  }
   if (!exists) return;
 
   const price = Number(rawPrice.replace(/[^\d,.]/g, "").replace(/\./g, "").replace(",", "."));

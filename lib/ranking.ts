@@ -144,12 +144,13 @@ export function median(values: number[]) {
 
 /** Mediana das ofertas: leilão fora, faixa plausível da FIPE; manual entra sem URL. */
 export function offerMedian(
-  offers: { price?: number | null; auction?: boolean | null }[],
+  offers: { price?: number | null; auction?: boolean | null; source?: string | null }[],
   fipe: number | null,
 ) {
-  return median(
-    offers
-      .filter((o) => !o.auction && plausiblePrice(o.price ?? null, fipe))
-      .map((o) => o.price as number),
-  );
+  const clean = offers.filter((o) => !o.auction && plausiblePrice(o.price ?? null, fipe));
+  const sites = new Set(clean.map((o) => o.source).filter((s) => s && s !== "manual"));
+  // Um único site com vários anúncios não prova o mercado: volta para a FIPE.
+  if (fipe && sites.size === 1 && !clean.some((o) => o.source === "manual")) return fipe;
+  const sorted = clean.map((o) => o.price as number).sort((a, b) => a - b);
+  return median(sorted.length >= 5 ? sorted.slice(1, -1) : sorted);
 }
