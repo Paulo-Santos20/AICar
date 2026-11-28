@@ -2,17 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { buildCarPayloads, type PickedCar } from "@/lib/pure";
 
 type Opt = { codigo: string; nome: string };
 type Analyzed = { brand: string; model: string; year: number };
-type Picked = {
-  brandCode: string;
-  brandName: string;
-  modelCode: string;
-  modelName: string;
-  yearCode: string;
-  yearName: string;
-};
+type Picked = PickedCar;
 type Step = { key: string; label: string; status: string; detail?: string };
 type StreamEvent =
   | { type: "step"; step: string; status: string; detail?: string; carIndex: number }
@@ -133,21 +127,7 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
 
   async function start() {
     if (!picked.length) return;
-    const jobs = picked.map((p) => {
-      const yearNum = p.yearCode === "32000" ? new Date().getFullYear() : Number(p.yearCode.split("-")[0]);
-      const fuel = p.yearName.replace(/^\d{4}\s*/, "").trim() || null;
-      return {
-        car: {
-          brand: p.brandName,
-          model: p.modelName,
-          year: yearNum,
-          version: p.modelName,
-          fuel,
-          fipeCode: null,
-        },
-        fipe: { brand: p.brandCode, model: p.modelCode, year: p.yearCode },
-      };
-    });
+    const jobs = buildCarPayloads(picked);
 
     setBusy(true);
     setError(null);

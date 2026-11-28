@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readKeys } from "./env.ts";
-import { canonicalUrl, extractJson, normalizeFipe } from "./pure.ts";
+import { buildCarPayloads, canonicalUrl, extractJson, normalizeFipe } from "./pure.ts";
 import { cleanWeights } from "./ranking.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
@@ -36,6 +36,27 @@ test("allowlist tolera barra final, query e hash", () => {
     "https://olx.com.br/onix/2021",
   );
   assert.equal(canonicalUrl(null), null);
+});
+
+test("lote envia carro achatado, sem wrapper que cause 400", () => {
+  const [job] = buildCarPayloads(
+    [
+      {
+        brandCode: "23",
+        brandName: "GM - Chevrolet",
+        modelCode: "8988",
+        modelName: "ONIX HATCH 1.0",
+        yearCode: "2021-5",
+        yearName: "2021 Flex",
+      },
+    ],
+    new Date("2026-11-28T00:00:00Z"),
+  );
+  assert.equal("car" in job, false);
+  assert.equal(job.brand, "GM - Chevrolet");
+  assert.equal(job.year, 2021);
+  assert.equal(job.fuel, "Flex");
+  assert.deepEqual(job.fipe, { brand: "23", model: "8988", year: "2021-5" });
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

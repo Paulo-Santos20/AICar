@@ -24,3 +24,30 @@ export function extractJson<T>(text: string): T {
 export function normalizeFipe<T extends { codigo: unknown }>(rows: T[]) {
   return rows.map((r) => ({ ...r, codigo: String(r.codigo) }));
 }
+
+export type PickedCar = {
+  brandCode: string;
+  brandName: string;
+  modelCode: string;
+  modelName: string;
+  yearCode: string;
+  yearName: string;
+};
+
+/** Formato achatado esperado por POST /api/analyses — sem wrapper `car`. */
+export function buildCarPayloads(picked: PickedCar[], now = new Date()) {
+  return picked.map((p) => {
+    const yearNum =
+      p.yearCode === "32000" ? now.getFullYear() : Number(p.yearCode.split("-")[0]);
+    const fuel = p.yearName.replace(/^\d{4}\s*/, "").trim() || null;
+    return {
+      brand: p.brandName,
+      model: p.modelName,
+      year: yearNum,
+      version: p.modelName,
+      fuel,
+      fipeCode: null,
+      fipe: { brand: p.brandCode, model: p.modelCode, year: p.yearCode },
+    };
+  });
+}
