@@ -50,6 +50,42 @@ async function withKeys<T>(
   throw lastError;
 }
 
+/** Schema nativo do Gemini: sem ele o modelo escreve valor sem aspas em `rationale`. */
+const RESEARCH_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    criteria: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "STRING" },
+          score: { type: "NUMBER" },
+          rationale: { type: "STRING" },
+          confidence: { type: "STRING" },
+        },
+        required: ["id", "score", "rationale", "confidence"],
+      },
+    },
+    offers: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          title: { type: "STRING" },
+          price: { type: "NUMBER", nullable: true },
+          url: { type: "STRING", nullable: true },
+          source: { type: "STRING", nullable: true },
+        },
+        required: ["title"],
+      },
+    },
+    summary: { type: "STRING", nullable: true },
+    notes: { type: "STRING", nullable: true },
+  },
+  required: ["criteria", "offers"],
+};
+
 function retryAfterSeconds(res: Response) {
   const raw = res.headers.get("retry-after");
   const n = raw ? Number(raw) : NaN;
@@ -70,6 +106,7 @@ export async function gemini(prompt: string): Promise<LlmResult> {
             temperature: 0.2,
             maxOutputTokens: 4096,
             responseMimeType: "application/json",
+            responseSchema: RESEARCH_SCHEMA,
           },
         }),
         signal: AbortSignal.timeout(20000),
