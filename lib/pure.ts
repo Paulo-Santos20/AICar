@@ -138,7 +138,6 @@ export type PickedCar = {
 };
 
 const NAME_NOISE = /\b(hatch|flex|multifuel|\d{1,2}v|[45]p)\b\.?/gi;
-const FIPE_CODE = /^\d{4,6}-\d$/;
 
 function baseName(model: string, lower = true) {
   const value = lower ? model.toLocaleLowerCase("pt-BR") : model;
@@ -156,22 +155,29 @@ export function shortCarName(model: string): string {
     );
 }
 
-/** Mesmo carro: código FIPE completo, ou nome+ano quando o código é parcial. */
-export function carGroupKey(car: {
-  fipeCode?: string | null;
-  model: string;
-  year: number;
-}): string {
-  const code = car.fipeCode?.trim() ?? "";
-  if (FIPE_CODE.test(code)) return `code:${code}`;
-  const name = baseName(car.model)
-    .replace(/\b(aut|mec)\b\.?/gi, " ")
-    .replace(/\./g, " ")
+/** Nome da família quando várias versões viraram um card só. */
+export function familyName(model: string) {
+  return shortCarName(model).split(/\s+/)[0];
+}
+
+function keyPart(value: string) {
+  return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return `name:${name}|${car.year}`;
+    .replace(/[^a-z0-9]/gi, "")
+    .toLocaleLowerCase("pt-BR");
+}
+
+/** Mesmo carro = marca + modelo-base; versão, motor e ano viram fichas irmãs. */
+export function carGroupKey(car: {
+  brand?: string | null;
+  fipeCode?: string | null;
+  model: string;
+  year?: number;
+}): string {
+  const brand = keyPart(car.brand ?? "");
+  const base = keyPart(baseName(car.model).split(/\s+/)[0]);
+  return `family:${brand}|${base}`;
 }
 
 /** Formato achatado esperado por POST /api/analyses — sem wrapper `car`. */

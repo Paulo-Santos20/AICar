@@ -7,6 +7,7 @@ import {
   carGroupKey,
   completionPercent,
   extractJson,
+  familyName,
   isAuction,
   isPromotion,
   mileageBandLabel,
@@ -156,20 +157,42 @@ test("nome curto remove ruído da FIPE e mantém motor e câmbio", () => {
     shortCarName("ONIX  Lollapalooza 1.0 F.Power 5p Mec."),
     "Onix Lollapalooza 1.0 F.Power Mec.",
   );
+  assert.equal(familyName("YARIS X-WAY Connect 1.5 Flex 16V 5p Aut."), "Yaris");
+  assert.equal(familyName("208 Active 1.0 Turbo 200 5p Aut."), "208");
 });
 
-test("agrupamento usa código FIPE ou nome+ano sem juntar versões diferentes", () => {
+test("agrupamento junta versões e anos do mesmo modelo-base", () => {
   assert.equal(
-    carGroupKey({ fipeCode: "004519-5", model: "Onix", year: 2021 }),
-    "code:004519-5",
+    carGroupKey({
+      brand: "GM - Chevrolet",
+      fipeCode: "004519-5",
+      model: "Onix",
+      year: 2021,
+    }),
+    carGroupKey({
+      brand: "GM - Chevrolet",
+      fipeCode: "004451-2",
+      model: "ONIX Lollapalooza 1.0 F.Power 5p Mec.",
+      year: 2014,
+    }),
   );
   assert.equal(
-    carGroupKey({ fipeCode: null, model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 }),
-    carGroupKey({ fipeCode: "8988", model: "Onix 1.0", year: 2021 }),
+    carGroupKey({
+      brand: "Toyota",
+      fipeCode: "002198-9",
+      model: "YARIS S 1.5 Flex 16V 5p Aut.",
+      year: 2021,
+    }),
+    carGroupKey({
+      brand: "Toyota",
+      fipeCode: "002192-0",
+      model: "YARIS X-WAY Connect 1.5 Flex 16V 5p Aut.",
+      year: 2020,
+    }),
   );
   assert.notEqual(
-    carGroupKey({ fipeCode: null, model: "ONIX HATCH 1.0 12V TB Flex 5p Aut.", year: 2021 }),
-    carGroupKey({ fipeCode: null, model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 }),
+    carGroupKey({ brand: "Toyota", model: "YARIS XL 1.5", year: 2023 }),
+    carGroupKey({ brand: "GM - Chevrolet", model: "Onix 1.0", year: 2021 }),
   );
 });
 

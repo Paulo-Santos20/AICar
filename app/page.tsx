@@ -3,7 +3,7 @@ import { addOffer } from "@/app/actions";
 import { NewAnalysis } from "@/components/NewAnalysis";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR } from "@/lib/format";
-import { completionPercent, MILEAGE_BANDS, OFFER_STATES, shortCarName } from "@/lib/pure";
+import { completionPercent, familyName, MILEAGE_BANDS, OFFER_STATES, shortCarName } from "@/lib/pure";
 import {
   analyzedCars,
   groupAnalyzedCars,
@@ -149,7 +149,7 @@ export default async function Home() {
                       {row.car.brand}
                     </p>
                     <h2 className="mt-1 line-clamp-2 font-display text-[22px] uppercase leading-[1.05]">
-                      {shortCarName(row.car.model)}
+                      {row.repeatCount > 1 ? familyName(row.car.model) : shortCarName(row.car.model)}
                     </h2>
                     {row.repeatCount > 1 && (
                       <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-2">
