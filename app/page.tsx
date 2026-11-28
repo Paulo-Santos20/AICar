@@ -24,7 +24,13 @@ export default async function Home() {
         </p>
       </div>
 
-      <NewAnalysis />
+      <NewAnalysis
+        analyzed={rows.map((r) => ({
+          brand: r.car.brand,
+          model: r.car.model,
+          year: r.car.year,
+        }))}
+      />
 
       {dbError && (
         <div className="border border-accent/60 bg-[#fbf9f4] p-6">

@@ -4,7 +4,22 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Opt = { codigo: string; nome: string };
-type Step = { step: string; status: string; detail?: string };
+type Analyzed = { brand: string; model: string; year: number };
+type Picked = {
+  brandCode: string;
+  brandName: string;
+  modelCode: string;
+  modelName: string;
+  yearCode: string;
+  yearName: string;
+};
+type Step = { key: string; label: string; status: string; detail?: string };
+type StreamEvent =
+  | { type: "step"; step: string; status: string; detail?: string; carIndex: number }
+  | { type: "done"; analysisIds: number[] }
+  | { type: "error"; message: string; carIndex?: number };
+
+const MAX_CARS = 3;
 
 const STEP_LABEL: Record<string, string> = {
   fipe: "FIPE · referência",
@@ -20,7 +35,10 @@ const MARK: Record<string, string> = {
   fail: "✕",
 };
 
-export function NewAnalysis() {
+const key = (brand: string, model: string) =>
+  `${brand}|${model}`.toLocaleLowerCase("pt-BR").trim();
+
+export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<Opt[] | null>(null);
@@ -30,6 +48,7 @@ export function NewAnalysis() {
   const [model, setModel] = useState("");
   const [modelText, setModelText] = useState("");
   const [year, setYear] = useState("");
+  const [picked, setPicked] = useState<Picked[]>([]);
   const [budget, setBudget] = useState("80000");
   const [steps, setSteps] = useState<Step[]>([]);
   const [busy, setBusy] = useState(false);
@@ -42,6 +61,13 @@ export function NewAnalysis() {
       .then(setBrands)
       .catch(() => setError("FIPE indisponível agora"));
   }, [open, brands]);
+
+  const brandOpt = brands?.find((b) => b.codigo === brand);
+  const available = models.filter(
+    (m) =>
+      !picked.some((p) => p.brandCode === brand && p.modelCode === m.codigo) &&
+      !analyzed.some((a) => key(a.brand, a.model) === key(brandOpt?.nome ?? "", m.nome)),
+  );
 
   async function pickBrand(code: string) {
     setBrand(code);
@@ -59,9 +85,9 @@ export function NewAnalysis() {
     }
   }
 
-  /** Só carrega os anos quando o texto bate exatamente com um modelo da FIPE. */
+  /** Só carrega os anos quando o texto bate exatamente com um modelo disponível. */
   async function resolveModel(text: string) {
-    const found = models.find((m) => m.nome === text);
+    const found = available.find((m) => m.nome === text);
     setModel(found?.codigo ?? "");
     setYears([]);
     setYear("");
@@ -76,20 +102,52 @@ export function NewAnalysis() {
     }
   }
 
-  async function start() {
-    const brandOpt = brands?.find((b) => b.codigo === brand);
-    const typed = modelText.trim().toLocaleLowerCase("pt-BR");
-    // Aceita o valor escolhido na lista ou o nome digitado por completo.
-    const modelOpt = models.find(
-      (m) => m.codigo === model || m.nome.toLocaleLowerCase("pt-BR") === typed,
-    );
+  function addCar() {
     const yearOpt = years.find((y) => y.codigo === year);
+    const modelOpt = available.find((m) => m.codigo === model);
     if (!brandOpt || !modelOpt || !yearOpt) {
-      setError("Escolha marca, um modelo da lista e ano");
+      setError("Digite um modelo da lista e escolha o ano");
       return;
     }
-    const yearNum = year === "32000" ? new Date().getFullYear() : Number(year.split("-")[0]);
-    const fuel = yearOpt.nome.replace(/^\d{4}\s*/, "").trim() || null;
+    if (picked.length >= MAX_CARS) {
+      setError(`Máximo de ${MAX_CARS} carros por lote`);
+      return;
+    }
+    setPicked([
+      ...picked,
+      {
+        brandCode: brandOpt.codigo,
+        brandName: brandOpt.nome,
+        modelCode: modelOpt.codigo,
+        modelName: modelOpt.nome,
+        yearCode: yearOpt.codigo,
+        yearName: yearOpt.nome,
+      },
+    ]);
+    setModel("");
+    setModelText("");
+    setYears([]);
+    setYear("");
+    setError(null);
+  }
+
+  async function start() {
+    if (!picked.length) return;
+    const jobs = picked.map((p) => {
+      const yearNum = p.yearCode === "32000" ? new Date().getFullYear() : Number(p.yearCode.split("-")[0]);
+      const fuel = p.yearName.replace(/^\d{4}\s*/, "").trim() || null;
+      return {
+        car: {
+          brand: p.brandName,
+          model: p.modelName,
+          year: yearNum,
+          version: p.modelName,
+          fuel,
+          fipeCode: null,
+        },
+        fipe: { brand: p.brandCode, model: p.modelCode, year: p.yearCode },
+      };
+    });
 
     setBusy(true);
     setError(null);
@@ -100,15 +158,7 @@ export function NewAnalysis() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          car: {
-            brand: brandOpt.nome,
-            model: modelOpt.nome,
-            year: yearNum,
-            version: modelOpt.nome,
-            fuel,
-            fipeCode: null,
-          },
-          fipe: { brand, model, year },
+          cars: jobs,
           budget: Number(budget) || 0,
         }),
       });
@@ -131,21 +181,32 @@ export function NewAnalysis() {
         buffer = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.trim()) continue;
-          const event = JSON.parse(line) as
-            | { type: "step"; step: string; status: string; detail?: string }
-            | { type: "done"; analysisId: number }
-            | { type: "error"; message: string };
+          const event = JSON.parse(line) as StreamEvent;
           if (event.type === "step") {
+            const n = event.carIndex + 1;
             setSteps((prev) => [
-              ...prev.filter((s) => s.step !== event.step),
-              { step: event.step, status: event.status, detail: event.detail },
+              ...prev.filter((s) => s.key !== `${n}:${event.step}`),
+              {
+                key: `${n}:${event.step}`,
+                label: `${n} · ${STEP_LABEL[event.step] ?? event.step}`,
+                status: event.status,
+                detail: event.detail,
+              },
             ]);
           }
+          if (event.type === "error") {
+            const n = event.carIndex == null ? "" : `${event.carIndex + 1} · `;
+            throw new Error(`${n}${event.message}`);
+          }
           if (event.type === "done") {
-            router.push(`/analise/${event.analysisId}`);
+            if (event.analysisIds.length === 1) {
+              router.push(`/analise/${event.analysisIds[0]}`);
+            } else {
+              router.refresh();
+              router.push("/");
+            }
             return;
           }
-          if (event.type === "error") throw new Error(event.message);
         }
       }
     } catch (err) {
@@ -165,7 +226,7 @@ export function NewAnalysis() {
         <span className="flex items-baseline gap-3">
           <span className="font-display text-2xl uppercase leading-none">Nova análise</span>
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
-            escolha o carro · define o orçamento
+            escolha até {MAX_CARS} carros · define o orçamento
           </span>
         </span>
         <span className="font-mono text-xl leading-none">{open ? "−" : "+"}</span>
@@ -178,7 +239,7 @@ export function NewAnalysis() {
               <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
                 marca
               </span>
-              <select className="field" value={brand} onChange={(e) => pickBrand(e.target.value)}>
+              <select className="field" value={brand} onChange={(e) => void pickBrand(e.target.value)}>
                 <option value="">—</option>
                 {brands?.map((b) => (
                   <option key={b.codigo} value={b.codigo}>
@@ -197,8 +258,8 @@ export function NewAnalysis() {
                 list="carai-modelos"
                 autoComplete="off"
                 value={modelText}
-                disabled={!models.length}
-                placeholder={models.length ? "digite para filtrar…" : "escolha a marca primeiro"}
+                disabled={!available.length}
+                placeholder={available.length ? "digite para filtrar…" : "escolha a marca primeiro"}
                 onChange={(e) => {
                   const text = e.target.value;
                   setModelText(text);
@@ -206,7 +267,7 @@ export function NewAnalysis() {
                 }}
               />
               <datalist id="carai-modelos">
-                {models.map((m) => (
+                {available.map((m) => (
                   <option key={m.codigo} value={m.nome} />
                 ))}
               </datalist>
@@ -247,13 +308,39 @@ export function NewAnalysis() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="button" className="btn" disabled={!model || !year} onClick={addCar}>
+              adicionar à lista
+            </button>
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2">
+              já analisados não aparecem · {picked.length}/{MAX_CARS} na lista
+            </p>
+          </div>
+
+          {picked.length > 0 && (
+            <ul className="mt-4 flex flex-wrap gap-2">
+              {picked.map((p, i) => (
+                <li key={`${p.modelCode}-${p.yearCode}`}>
+                  <button
+                    type="button"
+                    onClick={() => setPicked(picked.filter((_, j) => j !== i))}
+                    className="border border-ink/60 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] hover:border-accent hover:text-accent"
+                    title="remover da lista"
+                  >
+                    {i + 1} · {p.modelName} · {p.yearCode.split("-")[0]} ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-rule pt-4">
             <button
               type="button"
               className="btn"
-              disabled={busy || !brand || !model || !year}
-              onClick={start}
+              disabled={busy || !picked.length}
+              onClick={() => void start()}
             >
-              {busy ? "analisando…" : "rodar análise"}
+              {busy ? "analisando…" : `rodar ${picked.length > 1 ? `${picked.length} análises` : "análise"}`}
             </button>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2">
               1 carro por análise · chave dedicada por provedor
@@ -263,7 +350,7 @@ export function NewAnalysis() {
           {steps.length > 0 && (
             <ul className="mt-5 space-y-1 border-t border-rule pt-4 font-mono text-[11px]">
               {steps.map((s) => (
-                <li key={s.step} className="flex flex-wrap items-baseline gap-2">
+                <li key={s.key} className="flex flex-wrap items-baseline gap-2">
                   <span
                     className={
                       s.status === "ok"
@@ -277,9 +364,7 @@ export function NewAnalysis() {
                   >
                     {MARK[s.status] ?? "·"}
                   </span>
-                  <span className="uppercase tracking-[0.12em]">
-                    {STEP_LABEL[s.step] ?? s.step}
-                  </span>
+                  <span className="uppercase tracking-[0.12em]">{s.label}</span>
                   {s.detail && <span className="text-ink-2">{s.detail}</span>}
                 </li>
               ))}

@@ -34,8 +34,9 @@ Use `|` como separador de rótulo — `#` abre comentário em `.env` e corta a l
 
 ## Como a análise funciona
 
-1. `POST /api/analyses` cria o carro (dedup por marca+modelo+ano+versão), chama a FIPE e
-   transmite o progresso em NDJSON.
+1. `POST /api/analyses` recebe até 3 carros, cria cada um (dedup por marca+modelo+ano+versão),
+   chama a FIPE e transmite o progresso em NDJSON com `carIndex` (análises em paralelo).
+   Modelos já analisados são ocultos do formulário.
 2. Tavily faz 2 buscas (preço/anúncios e mecânica/consumo) e devolve trechos com URL.
 3. Gemini estrutura os 8 critérios e as ofertas **usando só os resultados da busca**.
 4. Groq revisa: divergência de 2+ pontos vira média com confiança "baixa".
@@ -56,8 +57,8 @@ O ranking recalcula no cliente ao mover os pesos — não refaz chamada de IA.
 - Ofertas envelhecem. Toda linha tem data de captura e link.
 - `APP_PASSWORD` liga Basic Auth em todas as rotas (`proxy.ts`). Sem ela, o app
   fica aberto no dev. Em produção, **defina**; é uma senha única, não por usuário.
-- `POST /api/analyses` aceita no máximo 3 análises por IP a cada 10 min
-  (contador em memória por instância — reinicia no cold start).
+- `POST /api/analyses` aceita no máximo 3 análises por IP a cada 10 min,
+  contando cada carro do lote (contador em memória por instância — reinicia no cold start).
 
 ## Scripts
 
