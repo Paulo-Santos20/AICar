@@ -23,6 +23,7 @@ import {
   searchYear,
   shortCarName,
 } from "./pure.ts";
+import { dateBR, dateTimeBR } from "./format.ts";
 import { cleanWeights, offerMedian } from "./ranking.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
@@ -212,6 +213,11 @@ test("km digitada define a faixa; leilão carrega o subtipo no estado", () => {
     auction: true,
   });
   assert.deepEqual(offerState("usado"), { condition: "usado", auction: false });
+});
+
+test("horário é sempre o de Brasília, mesmo com servidor em UTC", () => {
+  assert.equal(dateTimeBR("2026-11-28T20:17:00Z"), "28/11/26, 17:17");
+  assert.equal(dateBR("2026-11-29T02:30:00Z"), "28/11/26");
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

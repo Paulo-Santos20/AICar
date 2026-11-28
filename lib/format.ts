@@ -1,3 +1,6 @@
+/** Datas sempre em Brasília — o servidor da Vercel roda em UTC. */
+const TZ = "America/Sao_Paulo";
+
 export function brl(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return "—";
   return value.toLocaleString("pt-BR", {
@@ -10,7 +13,12 @@ export function brl(value: number | null | undefined) {
 export function dateBR(value: Date | string | null | undefined) {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+  return d.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    timeZone: TZ,
+  });
 }
 
 export function dateTimeBR(value: Date | string | null | undefined) {
@@ -22,6 +30,7 @@ export function dateTimeBR(value: Date | string | null | undefined) {
     year: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: TZ,
   });
 }
 
