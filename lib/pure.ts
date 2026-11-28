@@ -155,9 +155,39 @@ export function shortCarName(model: string): string {
     );
 }
 
+/**
+ * Famílias conferidas modelo a modelo na FIPE (GM, VW, Jeep, Honda, Toyota).
+ * A primeira palavra do nome nem sempre é o carro: "Grand Saveiro", "Band.Jipe",
+ * "New Beetle" e "Grand Cherokee" quebrariam o agrupamento por primeira palavra.
+ */
+const FAMILY_RULES: [RegExp, string][] = [
+  [/^grand\s+cherokee\b/i, "Grand Cherokee"],
+  [/^cherokee\b/i, "Cherokee"],
+  [/^corolla\s+cross\b/i, "Corolla Cross"],
+  [/^corolla\b/i, "Corolla"],
+  [/^band\.?\s*(jipe|picape)\b|^band(jipe|picape)\b/i, "Bandeirante"],
+  [/^grand\s+saveiro\b/i, "Saveiro"],
+  [/^new\s+beetle\b/i, "New Beetle"],
+  [/^land\s+cruiser\b/i, "Land Cruiser"],
+  [/^bz4x\b/i, "bZ4X"],
+  [/^blazer\s+s-?10\b|^s-?10\b|^ss10\b/i, "S10"],
+  [/^onix\s+sed/i, "Onix Plus"],
+  [/^polo\s+sed/i, "Polo Sedan"],
+];
+
+/** Nome canônico do carro, sem versão/motor/câmbio. */
+export function carFamily(brand: string | null | undefined, model: string) {
+  for (const [pattern, family] of FAMILY_RULES) {
+    if (pattern.test(model.trim())) return family;
+  }
+  const words = baseName(model, false).split(/\s+/).filter(Boolean);
+  const first = words[0] ?? model;
+  return shortCarName(/^(grand|new)$/i.test(first) ? words[1] ?? first : first);
+}
+
 /** Nome da família quando várias versões viraram um card só. */
 export function familyName(model: string) {
-  return shortCarName(model).split(/\s+/)[0];
+  return carFamily(null, model);
 }
 
 function keyPart(value: string) {
@@ -176,8 +206,8 @@ export function carGroupKey(car: {
   year?: number;
 }): string {
   const brand = keyPart(car.brand ?? "");
-  const base = keyPart(baseName(car.model).split(/\s+/)[0]);
-  return `family:${brand}|${base}`;
+  const family = keyPart(carFamily(car.brand, car.model));
+  return `family:${brand}|${family}`;
 }
 
 /** Formato achatado esperado por POST /api/analyses — sem wrapper `car`. */

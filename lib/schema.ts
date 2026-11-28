@@ -76,6 +76,13 @@ export const analyses = pgTable("analyses", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
 });
 
+/** Linha única (id=1): quando o ranking foi recalculado pela última vez. */
+export const rankingState = pgTable("ranking_state", {
+  id: integer("id").primaryKey(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  detail: text("detail"),
+});
+
 export const scores = pgTable(
   "scores",
   {

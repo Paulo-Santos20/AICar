@@ -4,6 +4,7 @@ import { readKeys } from "./env.ts";
 import {
   buildCarPayloads,
   canonicalUrl,
+  carFamily,
   carGroupKey,
   completionPercent,
   extractJson,
@@ -193,6 +194,21 @@ test("agrupamento junta versões e anos do mesmo modelo-base", () => {
   assert.notEqual(
     carGroupKey({ brand: "Toyota", model: "YARIS XL 1.5", year: 2023 }),
     carGroupKey({ brand: "GM - Chevrolet", model: "Onix 1.0", year: 2021 }),
+  );
+});
+
+test("família vem do carro, não da primeira palavra do anúncio FIPE", () => {
+  assert.equal(carFamily("", "Grand Saveiro Xtreme/Street 1.6/1.8/2.0"), "Saveiro");
+  assert.equal(carFamily("", "Band.Jipe Capota De Lona Diesel"), "Bandeirante");
+  assert.equal(carFamily("", "Band. Jipe 4x4 Sport 3.7 Diesel"), "Bandeirante");
+  assert.equal(carFamily("", "Band.Picape CD Chassi Curto Diesel"), "Bandeirante");
+  assert.equal(carFamily("", "New Beetle 2.0 Mi Mec./Aut."), "New Beetle");
+  assert.equal(carFamily("", "ONIX HATCH 1.0 12V Flex 5p Mec."), "Onix");
+  assert.equal(carFamily("", "ONIX SEDAN PLUS LT 1.0 TB Aut."), "Onix Plus");
+  assert.equal(carFamily("", "COROLLA CROSS XRX 2.0 Aut."), "Corolla Cross");
+  assert.notEqual(
+    carGroupKey({ brand: "Jeep", model: "GRAND CHEROKEE LAREDO 3.6" }),
+    carGroupKey({ brand: "Jeep", model: "CHEROKEE SPORT 4.0 Mec./Aut." }),
   );
 });
 

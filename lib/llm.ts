@@ -92,7 +92,11 @@ function retryAfterSeconds(res: Response) {
   return Number.isFinite(n) && n > 0 ? Math.min(n, 300) : undefined;
 }
 
-export async function gemini(prompt: string): Promise<LlmResult> {
+export async function gemini(
+  prompt: string,
+  schema: unknown = RESEARCH_SCHEMA,
+  maxTokens = 4096,
+): Promise<LlmResult> {
   const model = process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite";
   const { value, slot, attempts } = await withKeys("gemini", async (s) => {
     const res = await fetch(
@@ -104,9 +108,9 @@ export async function gemini(prompt: string): Promise<LlmResult> {
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 4096,
+            maxOutputTokens: maxTokens,
             responseMimeType: "application/json",
-            responseSchema: RESEARCH_SCHEMA,
+            responseSchema: schema,
           },
         }),
         signal: AbortSignal.timeout(20000),

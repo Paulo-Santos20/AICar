@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
-import { brl, dateTimeBR } from "@/lib/format";
+import { brl } from "@/lib/format";
 
 export type BoardRow = {
   id: number;
@@ -12,7 +12,6 @@ export type BoardRow = {
   year: number;
   repeatCount: number;
   price: number | null;
-  checkedAt: string | null;
   scores: Record<string, number>;
 };
 
@@ -123,9 +122,6 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
                     {row.score.toFixed(1)}
                   </p>
                   <p className="mt-1 font-mono text-[10px] text-paper-night/60">{brl(row.price)}</p>
-                  <p className="mt-1 font-mono text-[9px] text-paper-night/50">
-                    atualizado {row.checkedAt ? dateTimeBR(row.checkedAt) : "sem checagem"}
-                  </p>
                 </div>
               </li>
             ))}
