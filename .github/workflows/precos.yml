@@ -1,0 +1,16 @@
+name: precos
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      # CRON_SECRET deve ser o mesmo valor definido na Vercel.
+      - run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            https://aicar-alpha.vercel.app/api/cron/prices

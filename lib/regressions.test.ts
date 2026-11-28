@@ -6,6 +6,9 @@ import {
   canonicalUrl,
   extractJson,
   normalizeFipe,
+  plausiblePrice,
+  priceCondition,
+  priceFromSnippet,
   rateWindow,
 } from "./pure.ts";
 import { cleanWeights } from "./ranking.ts";
@@ -70,6 +73,17 @@ test("4º carro na janela cai na fila em vez de virar 429", () => {
   assert.equal(rateWindow([t, t, t], 1, t + 1000).allowed, false);
   assert.equal(rateWindow([t, t], 1, t + 1000).allowed, true);
   assert.equal(rateWindow([t, t, t], 1, t + 11 * 60_000).allowed, true);
+});
+
+test("preço do anúncio é lido do trecho e validado contra a FIPE", () => {
+  assert.equal(priceFromSnippet("Onix 2021 por R$ 58.506,00 à venda"), 58506);
+  assert.equal(priceFromSnippet("faixa R$ 58506 a R$ 60000"), 58506);
+  assert.equal(priceFromSnippet("sem valor"), null);
+  assert.equal(plausiblePrice(58506, 58000), true);
+  assert.equal(plausiblePrice(9000, 58000), false);
+  assert.equal(plausiblePrice(120000, 58000), false);
+  assert.equal(priceCondition("Onix seminovo 2021", "usado"), "novo");
+  assert.equal(priceCondition("Onix usado", "novo"), "usado");
 });
 
 test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {

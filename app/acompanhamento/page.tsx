@@ -60,7 +60,7 @@ export default async function ExecutionPage() {
       <section className="mt-8">
         <h2 className="font-display text-2xl uppercase leading-none">Fila agendada</h2>
         <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">
-          excesso de requisições é guardado no banco e processado pelo cron a cada 10 min
+          excesso de análises e falhas na checagem de preço voltam a tentar a cada 10 min
         </p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full font-mono text-[11px]">
@@ -82,7 +82,9 @@ export default async function ExecutionPage() {
               {queued.map((q) => (
                 <tr key={q.id} className="border-b border-rule">
                   <td className="max-w-[260px] truncate py-2 pr-3">
-                    {q.payload.car.brand} {q.payload.car.model} {q.payload.car.year}
+                    {"analysisId" in q.payload
+                      ? `preço · #${q.payload.analysisId} · tentativa ${q.attempts + 1}`
+                      : `${q.payload.car.brand} ${q.payload.car.model} ${q.payload.car.year}`}
                   </td>
                   <td className="py-2 pr-3 uppercase tracking-[0.12em] text-warn">{q.status}</td>
                   <td className="py-2 text-ink-2">{dateTimeBR(q.scheduledAt)}</td>

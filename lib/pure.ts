@@ -9,6 +9,27 @@ export function rateWindow(hits: number[], count: number, now = Date.now()) {
   return { recent, allowed: recent.length + count <= RATE_MAX };
 }
 
+/** Preço escrito no trecho do Tavily: R$ 58.506 ou R$ 58506,00. */
+export function priceFromSnippet(text: string): number | null {
+  const m = text.match(/R\$\s*(\d{1,3}(?:\.\d{3})+|\d{4,})(?:,\d{2})?/);
+  if (!m) return null;
+  const n = Number(m[1].replace(/\./g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+/** Sem FIPE, aceita apenas faixa plausível de carro brasileiro. */
+export function plausiblePrice(price: number | null, fipe: number | null) {
+  if (!price || price <= 0) return false;
+  if (!fipe || fipe <= 0) return price >= 5000 && price <= 5_000_000;
+  return price >= fipe * 0.5 && price <= fipe * 2;
+}
+
+export function priceCondition(text: string, fallback: "usado" | "novo") {
+  if (/zero km|seminovo|\bnovo\b/i.test(text)) return "novo" as const;
+  if (/\busado\b|\busada\b/i.test(text)) return "usado" as const;
+  return fallback;
+}
+
 /** Compara links ignorando barra final, query e hash — o modelo copia com variações. */
 export function canonicalUrl(value: string | null): string | null {
   if (!value) return null;

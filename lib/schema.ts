@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 export type Weights = Record<string, number>;
-export type QueuedPayload = {
+export type AnalysisJobPayload = {
   car: {
     brand: string;
     model: string;
@@ -26,6 +26,8 @@ export type QueuedPayload = {
   budget: number;
   weights?: Weights;
 };
+export type PriceJobPayload = { analysisId: number };
+export type QueuedPayload = AnalysisJobPayload | PriceJobPayload;
 export type Completeness = {
   criteria: string;
   offers: string;
@@ -65,6 +67,7 @@ export const analyses = pgTable("analyses", {
   weights: jsonb("weights").$type<Weights>().notNull(),
   fipePrice: doublePrecision("fipe_price"),
   marketMedian: doublePrecision("market_median"),
+  lastPriceCheckAt: timestamp("last_price_check_at", { withTimezone: true }),
   meta: jsonb("meta").$type<Record<string, unknown>>(),
   completeness: jsonb("completeness").$type<Completeness>(),
   errorReason: text("error_reason"),
@@ -135,7 +138,9 @@ export const runs = pgTable("runs", {
 export const analysisQueue = pgTable("analysis_queue", {
   id: serial("id").primaryKey(),
   ip: text("ip").notNull(),
+  kind: text("kind").notNull().default("analysis"), // analysis | price
   payload: jsonb("payload").$type<QueuedPayload>().notNull(),
+  attempts: integer("attempts").notNull().default(0),
   status: text("status").notNull().default("pending"), // pending | running | done | failed
   scheduledAt: timestamp("scheduled_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

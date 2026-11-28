@@ -47,12 +47,26 @@ Use `|` como separador de rótulo — `#` abre comentário em `.env` e corta a l
 
 O ranking recalcula no cliente ao mover os pesos — não refaz chamada de IA.
 
+## Preços de mercado
+
+`.github/workflows/precos.yml` chama `POST /api/cron/prices` a cada hora e atualiza
+**um** carro por vez (o mais antigo sem checagem nas últimas 24 h). A busca alterna
+`usado`/`novo` conforme a hora; só entra anúncio com URL do Tavily e preço `R$ ...`
+plausível (0,5×–2× o FIPE). Páginas da tabela FIPE são ignoradas. As ofertas antigas
+não-FIPE são substituídas e `marketMedian` é recalculado — como `scores.preco` é
+derivado dele na leitura, a posição no ranking muda sem reescrever notas.
+
+Falha na verificação: `POST /api/cron/process` (10 em 10 min) reprocessa a fila e
+tenta de novo até 3 vezes, a cada 10 min. Tentativas e erros aparecem em
+`/acompanhamento`, junto com as linhas `runs`.
+
 ## Limites conhecidos
 
 - Função da Vercel (Hobby) tem ~60 s: a análise faz no máximo 4 chamadas externas,
   com timeout de 10 s (FIPE/Tavily), 20 s (Gemini) e 15 s (Groq).
 - Grounding do Gemini é pago (429 nas chaves grátis) — por isso a busca é Tavily.
-  Tavily grátis = 1.000 créditos/mês, 2 por análise.
+  Tavily grátis = 1.000 créditos/mês: 2 por análise + até 1 por hora no refresh
+  de preço (~720/mês), deixando ~280 para novas análises.
 - Groq sem busca na web: ele revisa o que veio da busca, não pesquisa sozinho.
 - Ofertas envelhecem. Toda linha tem data de captura e link.
 - `APP_PASSWORD` liga Basic Auth em todas as rotas (`proxy.ts`). Sem ela, o app
