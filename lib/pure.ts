@@ -181,6 +181,7 @@ const FAMILY_RULES: [RegExp, string][] = [
   [/^grand\s+cherokee\b/i, "Grand Cherokee"],
   [/^cherokee\b/i, "Cherokee"],
   [/^corolla\s+cross\b/i, "Corolla Cross"],
+  [/^etios\s+cross\b/i, "Etios Cross"],
   [/^corolla\b/i, "Corolla"],
   [/^band\.?\s*(jipe|picape)\b|^band(jipe|picape)\b/i, "Bandeirante"],
   [/^grand\s+saveiro\b/i, "Saveiro"],

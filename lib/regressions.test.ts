@@ -188,6 +188,7 @@ test("lista de modelos encurta para a família do carro", () => {
   assert.equal(carFamily("", "ONIX HATCH 1.0 12V Flex 5p Mec."), "Onix");
   assert.equal(carFamily("", "ONIX SEDAN PLUS LT 1.0 TB Aut."), "Onix Plus");
   assert.equal(carFamily("", "COROLLA CROSS XRX 2.0 Aut."), "Corolla Cross");
+  assert.equal(carFamily("", "ETIOS CROSS 1.5 Flex 16V 5p Mec."), "Etios Cross");
   assert.notEqual(
     carFamily("", "GRAND CHEROKEE LAREDO 3.6"),
     carFamily("", "CHEROKEE SPORT 4.0 Mec./Aut."),

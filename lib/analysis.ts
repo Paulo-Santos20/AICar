@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
-import { price as fipePrice } from "./fipe";
+import { price as fipePrice, resolveCar } from "./fipe";
 import { extractJson, gemini, groq, KeyError } from "./llm";
 import { canonicalUrl, searchYear } from "./pure";
 import { webSearch, type SearchHit } from "./search";
@@ -112,6 +112,25 @@ export async function runAnalysis(
   const { car } = input;
   const weights = cleanWeights(input.weights);
 
+  // Carro sem versão da FIPE (ex.: "Onix 2016") vira a versão específica antes
+  // de buscar: o anúncio precisa do nome completo para achar o preço certo.
+  let fipeInput = input.fipe ?? null;
+  if (!fipeInput) {
+    const resolved = await resolveCar(car.brand, car.model, car.year).catch(() => null);
+    if (resolved) {
+      car.model = resolved.name;
+      car.version = resolved.name;
+      car.year = resolved.yearModel;
+      car.fuel = resolved.fuel || car.fuel;
+      car.fipeCode = resolved.fipeCode;
+      fipeInput = {
+        brand: resolved.brandCode,
+        model: resolved.modelCode,
+        year: resolved.yearCode,
+      };
+    }
+  }
+
   const existing = await d
     .select({ id: cars.id })
     .from(cars)
@@ -150,11 +169,11 @@ export async function runAnalysis(
     // 01 · FIPE
     let fipe: number | null = null;
     let fipeRef = "";
-    if (input.fipe) {
+    if (fipeInput) {
       emit({ type: "step", step: "fipe", status: "start" });
       const t = Date.now();
       try {
-        const p = await fipePrice(input.fipe.brand, input.fipe.model, input.fipe.year);
+        const p = await fipePrice(fipeInput.brand, fipeInput.model, fipeInput.year);
         fipe = p.price;
         fipeRef = p.reference;
         if (p.fipeCode && !car.fipeCode) {
