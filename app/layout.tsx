@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Anton, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { QueueTick } from "@/components/QueueTick";
 import "./globals.css";
 
 const anton = Anton({
@@ -37,6 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${anton.variable} ${plex.variable} ${plexMono.variable}`}
     >
       <body className="min-h-dvh flex flex-col">
+        <QueueTick />
         <header className="border-b border-rule">
           <div className="mx-auto flex w-full max-w-6xl items-baseline justify-between gap-6 px-5 py-4">
             <Link href="/" className="group flex items-baseline gap-2">
