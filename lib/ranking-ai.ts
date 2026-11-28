@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { gemini } from "./llm";
-import { extractJson } from "./pure";
+import { batchWindow, extractJson } from "./pure";
 import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts";
 import { clamp, CRITERIA, median } from "./ranking";
 import { analyses, cars, offers, rankingState, scores } from "./schema";
@@ -11,8 +11,21 @@ const REVIEWED: string[] = CRITERIA.filter((c) => c.id !== "preco").map((c) => c
 
 type Update = { analysisId?: unknown; scores?: unknown };
 
-/** Recalcula as notas com IA e grava a hora em que o ranking foi atualizado. */
-export async function refreshRanking() {
+export type RankingRefreshResult = {
+  updated: number;
+  cars: number;
+  total: number;
+  done: boolean;
+  next: number | null;
+  at: string;
+  model: string;
+};
+
+/**
+ * Recalcula um lote com IA. Cada chamada Gemini leva ~30 s, então o cliente
+ * percorre os lotes; só o último grava a hora do ranking.
+ */
+export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefreshResult> {
   const d = db();
   const [rows, offerRows, scoreRows] = await Promise.all([
     d
@@ -45,8 +58,12 @@ export async function refreshRanking() {
   ]);
 
   const now = new Date();
-  const ids = new Set(rows.map((r) => r.id));
-  const payload = rows.map((r) => {
+  const total = rows.length;
+  const { start, end, done, next } = batchWindow(offset, limit, total);
+  const batch = rows.slice(start, end);
+  const ids = new Set(batch.map((r) => r.id));
+  const allIds = new Set(rows.map((r) => r.id));
+  const payload = batch.map((r) => {
     const own = offerRows.filter((o) => o.analysisId === r.id);
     const priced = own
       .filter((o) => !o.auction && o.price && o.price > 0)
@@ -74,14 +91,8 @@ export async function refreshRanking() {
   let changed = 0;
   let model = "sem IA";
   const updates: Update[] = [];
-  // Lote pequeno: a resposta completa de 44 carros estoura o teto de tokens e
-  // deixava parte das fichas com a justificativa antiga.
-  for (let i = 0; i < payload.length; i += 12) {
-    const result = await gemini(
-      rankingPrompt(payload.slice(i, i + 12)),
-      RANKING_UPDATE_SCHEMA,
-      6000,
-    );
+  if (batch.length) {
+    const result = await gemini(rankingPrompt(payload), RANKING_UPDATE_SCHEMA, 6000);
     model = result.model;
     updates.push(...(extractJson<{ updates?: Update[] }>(result.text).updates ?? []));
   }
@@ -111,11 +122,22 @@ export async function refreshRanking() {
     });
   }
 
-  const detail = `${changed} nota(s) · ${rows.length} ficha(s) · ${model}`;
-  await d
-    .insert(rankingState)
-    .values({ id: 1, updatedAt: now, detail })
-    .onConflictDoUpdate({ target: rankingState.id, set: { updatedAt: now, detail } });
+  if (done) {
+    const notas = scoreRows.filter((s) => allIds.has(s.analysisId)).length;
+    const detail = `${notas} nota(s) · ${total} ficha(s) · ${model}`;
+    await d
+      .insert(rankingState)
+      .values({ id: 1, updatedAt: now, detail })
+      .onConflictDoUpdate({ target: rankingState.id, set: { updatedAt: now, detail } });
+  }
 
-  return { updated: changed, cars: rows.length, at: now.toISOString(), model };
+  return {
+    updated: changed,
+    cars: batch.length,
+    total,
+    done,
+    next,
+    at: now.toISOString(),
+    model,
+  };
 }

@@ -10,7 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # CRON_SECRET deve ser o mesmo valor definido na Vercel.
+      # Cada chamada processa um lote (~30 s); o workflow percorre todos.
       - run: |
-          curl -fsS -X POST \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            https://aicar-alpha.vercel.app/api/cron/ranking
+          offset=0
+          while :; do
+            out=$(curl -fsS -X POST \
+              -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+              "https://aicar-alpha.vercel.app/api/cron/ranking?offset=$offset")
+            echo "$out"
+            next=$(echo "$out" | jq -r 'select(.done == false) | .next')
+            [ -z "$next" ] && break
+            offset=$next
+          done

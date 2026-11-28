@@ -14,6 +14,13 @@ export function rateWindow(hits: number[], count: number, now = Date.now()) {
   return { recent, allowed: recent.length + count <= RATE_MAX };
 }
 
+/** Janela de um lote do ranking: cada requisição processa só um pedaço. */
+export function batchWindow(offset: number, limit: number, total: number) {
+  const start = Math.max(0, Math.min(offset, total));
+  const end = Math.min(start + limit, total);
+  return { start, end, done: end >= total, next: end < total ? end : null };
+}
+
 /** Preço escrito no trecho do Tavily: R$ 58.506 ou R$ 58506,00. */
 export function priceFromSnippet(text: string): number | null {
   const m = text.match(/R\$\s*(\d{1,3}(?:\.\d{3})+|\d{4,})(?:,\d{2})?/);

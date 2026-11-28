@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readKeys } from "./env.ts";
 import {
+  batchWindow,
   buildCarPayloads,
   canonicalUrl,
   carFamily,
@@ -254,6 +255,12 @@ test("câmbio manual é reconhecido pelo nome da versão da FIPE", () => {
   assert.equal(isManualCar("208 Griffe 1.6 Flex 16V 5p Manual"), true);
   assert.equal(isManualCar("ONIX HATCH LTZ 1.0 12V TB Flex 5p Aut."), false);
   assert.equal(isManualCar("CITY Sedan EXL 1.5 Flex 16V Aut"), false);
+});
+
+test("lotes do ranking cobrem todas as fichas sem repetir e fecham no fim", () => {
+  assert.deepEqual(batchWindow(0, 8, 64), { start: 0, end: 8, done: false, next: 8 });
+  assert.deepEqual(batchWindow(56, 8, 64), { start: 56, end: 64, done: true, next: null });
+  assert.deepEqual(batchWindow(99, 8, 64), { start: 64, end: 64, done: true, next: null });
 });
 
 test("CSV usa ;, aspas duplas e vírgula decimal", () => {
