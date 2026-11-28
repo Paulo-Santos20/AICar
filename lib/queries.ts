@@ -12,6 +12,7 @@ export type AnalyzedCar = {
   scores: Record<string, number>;
   composite: number;
   price: number | null;
+  lastPriceAt: Date | null;
   summary: string;
 };
 
@@ -67,9 +68,16 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
     if (!latest.has(row.c.id)) latest.set(row.c.id, row);
   }
   const ids = [...latest.values()].map((r) => r.a.id);
-  const scoreRows = ids.length
-    ? await d.select().from(scores).where(inArray(scores.analysisId, ids))
-    : [];
+  const [scoreRows, priceDates] = await Promise.all([
+    ids.length ? d.select().from(scores).where(inArray(scores.analysisId, ids)) : [],
+    ids.length
+      ? d
+          .select({ analysisId: offers.analysisId, at: sql<string>`max(${offers.capturedAt})` })
+          .from(offers)
+          .where(inArray(offers.analysisId, ids))
+          .groupBy(offers.analysisId)
+      : [],
+  ]);
 
   const byAnalysis = new Map<number, { criterion: string; score: number }[]>();
   for (const s of scoreRows) {
@@ -77,6 +85,9 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
     list.push({ criterion: s.criterion, score: s.score });
     byAnalysis.set(s.analysisId, list);
   }
+  const byPriceDate = new Map(
+    priceDates.map((r) => [r.analysisId, r.at ? new Date(r.at) : null]),
+  );
 
   return [...latest.values()]
     .map(({ a, c }) => {
@@ -87,6 +98,7 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
         scores: map,
         composite: composite(map, a.weights),
         price: priceOf(a),
+        lastPriceAt: byPriceDate.get(a.id) ?? null,
         summary: String((a.meta as { summary?: string } | null)?.summary ?? ""),
       };
     })

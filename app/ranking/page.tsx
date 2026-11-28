@@ -14,6 +14,7 @@ export default async function RankingPage() {
         model: row.car.model,
         year: row.car.year,
         price: row.price,
+        checkedAt: (row.lastPriceAt ?? row.analysis.lastPriceCheckAt)?.toISOString() ?? null,
         scores: row.scores,
       }));
   } catch {
