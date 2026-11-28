@@ -25,6 +25,9 @@ import {
 } from "./pure.ts";
 import { dateBR, dateTimeBR } from "./format.ts";
 import { cleanWeights, offerMedian } from "./ranking.ts";
+import { cleanDetails, consumoLabel } from "./pure.ts";
+import { csvCell, exportUrl, parseWeights, toCsv } from "./export.ts";
+import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
   const original = process.env.GEMINI_KEYS;
@@ -227,4 +230,43 @@ test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {
   assert.equal(w.consumo, 0);
   assert.equal("lixo" in w, false);
   assert.equal(w.revenda, 15);
+});
+
+test("detalhes saneiam números e listas; sem evidência não inventa", () => {
+  const d = cleanDetails({
+    consumo: { cidade: "11,9 km/l", estrada: 15.54, fonte: "Inmetro" },
+    ipva: { percentual: 4, valor: "R$ 2.135", estado: "SP" },
+    manutencao: { revisao: 850, pecas: "média", nota: 6.55 },
+    observacoes: { bons: ["econômico", 42, ""] },
+  });
+  assert.equal(d?.consumo?.cidade, 11.9);
+  assert.equal(d?.consumo?.estrada, 15.5);
+  assert.equal(d?.ipva?.valor, 2135);
+  assert.equal(d?.manutencao?.nota, 6.6);
+  assert.deepEqual(d?.observacoes?.bons, ["econômico"]);
+  assert.equal(consumoLabel(d), "11,9 cidade · 15,5 estrada km/l");
+  assert.equal(cleanDetails({ consumo: { cidade: "abc" } }), null);
+  assert.equal(cleanDetails(null), null);
+});
+
+test("CSV usa ;, aspas duplas e vírgula decimal", () => {
+  assert.equal(csvCell('a;b "c"'), '"a;b ""c"""');
+  assert.equal(csvCell(6.4), "6,4");
+  assert.equal(csvCell(null), "");
+  assert.equal(toCsv([["a", "b"], [1, 2]]), "\uFEFFa;b\r\n1;2\r\n");
+  assert.match(exportUrl({ scope: "ranking", top: 30, weights: { preco: 25 } }), /top=30/);
+  assert.match(exportUrl({ scope: "analise", id: 7 }), /scope=analise&id=7/);
+  const w = parseWeights("preco:25,lixo:5");
+  assert.equal(w.preco, 25);
+  assert.equal("lixo" in w, false);
+});
+
+test("refresh do ranking exige rationale por critério e rubrica no prompt", () => {
+  const item = RANKING_UPDATE_SCHEMA.properties.updates.items.properties.scores.items;
+  assert.equal(item.properties.rationale.type, "STRING");
+  assert.ok(item.required.includes("rationale"));
+  const prompt = rankingPrompt({});
+  assert.match(prompt, /uma casa decimal/i);
+  assert.match(prompt, /vende em <15 dias sem deságio/);
+  assert.match(prompt, /ofertas\.total/);
 });

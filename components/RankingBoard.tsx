@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { exportUrl } from "@/lib/export";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
 import { brl } from "@/lib/format";
 
@@ -22,7 +23,8 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
     () =>
       rows
         .map((row) => ({ ...row, score: composite(row.scores, weights) }))
-        .sort((a, b) => b.score - a.score),
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 30),
     [rows, weights],
   );
 
@@ -79,7 +81,19 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
             nenhuma ficha para ranquear. analise um carro primeiro.
           </p>
         ) : (
-          <ol>
+          <>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3 border-b border-paper-night/20 pb-2">
+              <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-paper-night/50">
+                top 30 · notas, justificativas, custos e ofertas
+              </p>
+              <a
+                href={exportUrl({ scope: "ranking", top: 30, weights })}
+                className="font-mono text-[9px] uppercase tracking-[0.14em] text-accent underline"
+              >
+                exportar csv
+              </a>
+            </div>
+            <ol>
             {ranked.map((row, i) => (
               <li
                 key={row.id}
@@ -126,6 +140,7 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
               </li>
             ))}
           </ol>
+          </>
         )}
       </section>
     </div>

@@ -1,5 +1,5 @@
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
-import { shortCarName } from "@/lib/pure";
+import { cleanDetails, shortCarName } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,11 @@ function one(value: string | string[] | undefined) {
 }
 
 function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): CompareCar {
-  const meta = (row.analysis.meta ?? {}) as { summary?: string; review?: string };
+  const meta = (row.analysis.meta ?? {}) as {
+    summary?: string;
+    review?: string;
+    details?: unknown;
+  };
   return {
     id: row.analysis.id,
     brand: row.car.brand,
@@ -33,6 +37,7 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
     ),
     summary: meta.summary ?? "",
     review: meta.review ?? "",
+    details: cleanDetails(meta.details),
     offers: row.offers.slice(0, 5).map((o) => ({
       title: o.title,
       price: o.price,

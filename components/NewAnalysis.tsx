@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { buildCarPayloads, carFamily, type PickedCar } from "@/lib/pure";
+import { buildCarPayloads, type PickedCar } from "@/lib/pure";
 
 type Opt = { codigo: string; nome: string };
 type Analyzed = { brand: string; model: string; year: number };
@@ -32,7 +32,7 @@ const MARK: Record<string, string> = {
 };
 
 const key = (brand: string, model: string) =>
-  `${brand}|${carFamily(brand, model)}`.toLocaleLowerCase("pt-BR").trim();
+  `${brand}|${model}`.toLocaleLowerCase("pt-BR").trim();
 
 export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   const router = useRouter();

@@ -1,54 +1,15 @@
 import { eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { gemini } from "./llm";
-import { extractJson, familyName } from "./pure";
+import { extractJson } from "./pure";
+import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts";
 import { clamp, CRITERIA, median } from "./ranking";
 import { analyses, cars, offers, rankingState, scores } from "./schema";
 
 /** "preco" é calculado pela mediana atual; a IA só revisa notas qualitativas. */
 const REVIEWED: string[] = CRITERIA.filter((c) => c.id !== "preco").map((c) => c.id);
 
-const UPDATE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    updates: {
-      type: "ARRAY",
-      items: {
-        type: "OBJECT",
-        properties: {
-          analysisId: { type: "INTEGER" },
-          scores: {
-            type: "ARRAY",
-            items: {
-              type: "OBJECT",
-              properties: { id: { type: "STRING" }, score: { type: "NUMBER" } },
-              required: ["id", "score"],
-            },
-          },
-          rationale: { type: "STRING" },
-        },
-        required: ["analysisId", "scores", "rationale"],
-      },
-    },
-  },
-  required: ["updates"],
-};
-
-type Update = { analysisId?: unknown; scores?: unknown; rationale?: unknown };
-
-function rankingPrompt(payload: unknown) {
-  return `Você mantém o ranking de custo-benefício do CARAÍ. Revise as notas 0–10 dos critérios qualitativos de cada carro com base nos preços atuais (incluindo os digitados pelo usuário), na FIPE, no orçamento e nas estatísticas das ofertas.
-
-DADOS:
-${JSON.stringify(payload).slice(0, 12000)}
-
-REGRAS:
-1. Responda só JSON: {"updates":[{"analysisId":n,"scores":[{"id":"criterio","score":0}],"rationale":"1 frase em pt-BR"}]}.
-2. Copie analysisId da lista. Nunca invente id nem critério. Não envie "preco": ele é calculado pelo sistema.
-3. Devolva uma nota para TODOS os critérios de TODOS os carros da lista. Use os preços atuais (inclusive os manuais), a FIPE, o orçamento e o volume de ofertas. Sem evidência nova, devolva a nota atual.
-4. rationale curto, em português, citando o que motivou a mudança.
-5. Critérios permitidos: ${REVIEWED.join(", ")}.`;
-}
+type Update = { analysisId?: unknown; scores?: unknown };
 
 /** Recalcula as notas com IA e grava a hora em que o ranking foi atualizado. */
 export async function refreshRanking() {
@@ -86,7 +47,7 @@ export async function refreshRanking() {
       .map((o) => o.price as number);
     return {
       id: r.id,
-      carro: `${r.brand} ${familyName(r.model)} ${r.year}`,
+      carro: `${r.brand} ${r.model} ${r.year}`,
       orcamento: Math.round(r.budget),
       fipe: r.fipe ? Math.round(r.fipe) : null,
       precoAtual: r.median ? Math.round(r.median) : null,
@@ -107,20 +68,20 @@ export async function refreshRanking() {
   let changed = 0;
   let model = "sem IA";
   if (payload.length) {
-    const result = await gemini(rankingPrompt(payload), UPDATE_SCHEMA, 12000);
+    const result = await gemini(rankingPrompt(payload), RANKING_UPDATE_SCHEMA, 12000);
     model = result.model;
     const parsed = extractJson<{ updates?: Update[] }>(result.text);
     await d.transaction(async (tx) => {
       for (const update of parsed.updates ?? []) {
         const analysisId = Number(update.analysisId);
         if (!ids.has(analysisId) || !Array.isArray(update.scores)) continue;
-        const rationale = String(update.rationale ?? "").slice(0, 300);
         for (const raw of update.scores) {
-          const item = raw as { id?: unknown; score?: unknown };
+          const item = raw as { id?: unknown; score?: unknown; rationale?: unknown };
           const criterion = String(item.id ?? "");
           if (!REVIEWED.includes(criterion)) continue;
           if (typeof item.score !== "number" || !Number.isFinite(item.score)) continue;
           const score = Math.round(clamp(item.score) * 10) / 10;
+          const rationale = String(item.rationale ?? "").slice(0, 300);
           await tx
             .insert(scores)
             .values({ analysisId, criterion, score, rationale, confidence: "ia" })

@@ -1,5 +1,5 @@
-import { CRITERIA } from "./ranking";
-import type { SearchHit } from "./search";
+import { CRITERIA } from "./ranking.ts";
+import type { SearchHit } from "./search.ts";
 
 export type CarInput = {
   brand: string;
@@ -9,10 +9,10 @@ export type CarInput = {
   fuel?: string | null;
 };
 
-const REVIEWED = CRITERIA.filter((c) => c.id !== "preco");
-
 function anchors() {
-  return REVIEWED.map((c) => `- ${c.id}: ${c.anchors}`).join("\n");
+  return CRITERIA.filter((c) => c.id !== "preco")
+    .map((c) => `- ${c.id}: ${c.anchors}`)
+    .join("\n");
 }
 
 function searchBlock(hits: SearchHit[]) {
@@ -21,6 +21,19 @@ function searchBlock(hits: SearchHit[]) {
     .map((h, i) => `[${i + 1}] ${h.title}\nURL: ${h.url}\n${h.content}`)
     .join("\n\n");
 }
+
+const DETAILS_BLOCK = `{
+    "consumo": {"cidade": 11.9, "estrada": 15.5, "fonte": "Inmetro"},
+    "ipva": {"percentual": 4, "valor": 2135, "estado": "SP"},
+    "manutencao": {"revisao": 850, "pecas": "faixa média", "nota": 6.5},
+    "observacoes": {"bons": ["..."], "ruins": ["..."]}
+  }`;
+
+const DETAILS_RULES = `- consumo: km/l com gasolina, cidade e estrada, como Inmetro/revista publica. null sem número na fonte.
+- ipva: alíquota anual (%) e valor em R$. estado só se a fonte citar. null sem número na fonte.
+- manutencao: revisao = R$ da revisão de 10 mil km; pecas = "baratas|média|caras"; nota 0-10.
+- observacoes: até 3 frases curtas em "bons" e 3 em "ruins", só o que aparece repetido nas fontes (fórum, dono, resenha). Não invente.
+- Bloco sem evidência: devolva null nos campos e [] nas listas.`;
 
 export function researchPrompt(
   car: CarInput,
@@ -45,17 +58,21 @@ FORMATO EXATO (nada além do JSON):
   "offers": [
     {"title": "descrição do anúncio", "price": 52900, "url": "https://...", "source": "webmotors"}
   ],
+  "details": ${DETAILS_BLOCK},
   "summary": "2 frases sobre o custo-benefício deste carro"
 }
 
 CRITÉRIOS (todos os 8, rubrica absoluta):
 ${anchors()}
 
+CUSTOS E USO:
+${DETAILS_RULES}
+
 REGRAS DURAS:
 1. A URL de cada oferta tem que ser copiada LITERALMENTE de um resultado acima. Nunca invente, complete ou altere um link.
 2. Sem anúncio nos resultados? Devolva "offers": [].
 3. Preço só se aparecer nos resultados. Sem preço explícito, use price: null.
-4. Notas absolutas 0-10. Sem evidência para um critério, dê nota e use confidence: "baixa".
+4. Notas absolutas 0-10 com UMA casa decimal (6.4, 7.8). Não repita a mesma nota em critérios diferentes.
 5. Preço em reais, número puro (sem "R$", sem ponto de milhar).
 6. Não inclua o critério "preco": ele é calculado pelo sistema.
 7. Máximo de 8 ofertas.`;
@@ -68,7 +85,111 @@ ANÁLISE ORIGINAL:
 ${JSON.stringify(research).slice(0, 9000)}
 
 Sua tarefa: corrigir notas claramente erradas e remover ofertas sem URL. Devolva o MESMO formato JSON:
-{"criteria":[{"id":"...","score":0-10,"rationale":"...","confidence":"alta|media|baixa"}],"offers":[{"title":"...","price":number|null,"url":"https://...","source":"..."}],"notes":"o que você corrigiu"}
+{"criteria":[{"id":"...","score":0-10,"rationale":"...","confidence":"alta|media|baixa"}],"offers":[{"title":"...","price":number|null,"url":"https://...","source":"..."}],"details":{"consumo":{"cidade":number|null,"estrada":number|null,"fonte":"..."},"ipva":{"percentual":number|null,"valor":number|null,"estado":"..."},"manutencao":{"revisao":number|null,"pecas":"...","nota":number|null},"observacoes":{"bons":["..."],"ruins":["..."]}},"notes":"o que você corrigiu"}
 
-Regras: mantenha os 8 critérios; não invente URL; se uma nota estiver certa, devolva igual. Responda só o JSON.`;
+Regras: mantenha os 8 critérios e o bloco details; notas com uma casa decimal; não invente URL nem número; se um valor estiver certo, devolva igual. Responda só o JSON.`;
+}
+
+/** Schema nativo do Gemini para o backfill de custos/uso (sem os critérios). */
+export const DETAILS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    consumo: {
+      type: "OBJECT",
+      properties: {
+        cidade: { type: "NUMBER", nullable: true },
+        estrada: { type: "NUMBER", nullable: true },
+        fonte: { type: "STRING", nullable: true },
+      },
+    },
+    ipva: {
+      type: "OBJECT",
+      properties: {
+        percentual: { type: "NUMBER", nullable: true },
+        valor: { type: "NUMBER", nullable: true },
+        estado: { type: "STRING", nullable: true },
+      },
+    },
+    manutencao: {
+      type: "OBJECT",
+      properties: {
+        revisao: { type: "NUMBER", nullable: true },
+        pecas: { type: "STRING", nullable: true },
+        nota: { type: "NUMBER", nullable: true },
+      },
+    },
+    observacoes: {
+      type: "OBJECT",
+      properties: {
+        bons: { type: "ARRAY", items: { type: "STRING" } },
+        ruins: { type: "ARRAY", items: { type: "STRING" } },
+      },
+    },
+  },
+  required: ["consumo", "ipva", "manutencao", "observacoes"],
+};
+
+export function detailsPrompt(car: CarInput, hits: SearchHit[]) {
+  return `Você extrai custos e opiniões reais sobre um carro brasileiro. Use SOMENTE os resultados de busca abaixo e responda apenas com JSON.
+
+CARRO: ${car.brand} ${car.model} ${car.year}${car.fuel ? ` (${car.fuel})` : ""}
+
+RESULTADOS DE BUSCA:
+${searchBlock(hits)}
+
+FORMATO EXATO:
+${DETAILS_BLOCK}
+
+REGRAS:
+${DETAILS_RULES}`;
+}
+
+const RANKING_REVIEWED = CRITERIA.filter((c) => c.id !== "preco").map((c) => c.id);
+
+export const RANKING_UPDATE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    updates: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          analysisId: { type: "INTEGER" },
+          scores: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                id: { type: "STRING" },
+                score: { type: "NUMBER" },
+                rationale: { type: "STRING" },
+              },
+              required: ["id", "score", "rationale"],
+            },
+          },
+        },
+        required: ["analysisId", "scores"],
+      },
+    },
+  },
+  required: ["updates"],
+};
+
+export function rankingPrompt(payload: unknown) {
+  return `Você mantém o ranking de custo-benefício do CARAÍ. Revise as notas 0–10 dos critérios qualitativos de cada carro com base nos preços atuais (incluindo os digitados pelo usuário), na FIPE, no orçamento e nas estatísticas das ofertas.
+
+DADOS:
+${JSON.stringify(payload).slice(0, 12000)}
+
+RUBRICA (âncora absoluta de cada critério):
+${anchors()}
+
+REGRAS:
+1. Responda só JSON: {"updates":[{"analysisId":n,"scores":[{"id":"criterio","score":0.0,"rationale":"1 frase em pt-BR citando a evidência"}]}]}.
+2. Copie analysisId da lista. Nunca invente id nem critério. Não envie "preco": ele é calculado pelo sistema.
+3. Devolva uma nota e uma rationale PRÓPRIA para TODOS os critérios de TODOS os carros da lista.
+4. Notas com UMA casa decimal (ex.: 6.4, 7.8). Proibido concentrar em 0, 5 ou 10, e proibido repetir a mesma nota em todos os critérios.
+5. Revenda/liquidez: use ofertas.total, ofertas.leiloes e a distância entre precoAtual e fipe. Muitas ofertas e preço perto da FIPE = vende rápido, nota alta; poucas ofertas e deságio grande = nota baixa.
+6. Manutenção: peças baratas/revisão baixa = nota alta; peças caras ou defeito crônico = nota baixa.
+7. rationale curta, em português, citando o número que motivou a nota. Critérios permitidos: ${RANKING_REVIEWED.join(", ")}.`;
 }

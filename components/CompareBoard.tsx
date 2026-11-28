@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { brl, dateBR } from "@/lib/format";
+import { exportUrl } from "@/lib/export";
+import { consumoLabel, type CarDetails } from "@/lib/pure";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
 
 export type CompareOffer = {
@@ -33,6 +35,7 @@ export type CompareCar = {
   summary: string;
   review: string;
   offers: CompareOffer[];
+  details: CarDetails | null;
   createdAt: string;
 };
 
@@ -131,6 +134,20 @@ export function CompareBoard({ options, selected, pair }: Props) {
             <div className="mt-1">{select("b", selected.b)}</div>
           </label>
         </div>
+
+        {selected.a && selected.b && (
+          <a
+            href={exportUrl({
+              scope: "comparativo",
+              a: selected.a,
+              b: selected.b,
+              weights,
+            })}
+            className="mt-4 inline-block font-mono text-[9px] uppercase tracking-[0.14em] text-accent underline"
+          >
+            exportar comparação (csv)
+          </a>
+        )}
 
         <div className="mt-8 border-b border-paper-night/30 pb-2">
           <div className="flex items-baseline justify-between">
@@ -266,6 +283,19 @@ export function CompareBoard({ options, selected, pair }: Props) {
             </section>
 
             <section className="mt-10">
+              <div className="border-b border-paper-night/30 pb-2">
+                <h2 className="font-display text-2xl uppercase leading-none">Custos e uso</h2>
+                <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-paper-night/50">
+                  ipva, revisão e consumo declarados nas fontes · n/d quando a busca não trouxe
+                </p>
+              </div>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <Usage car={a} />
+                <Usage car={b} />
+              </div>
+            </section>
+
+            <section className="mt-10">
               <h2 className="border-b border-paper-night/30 pb-2 font-display text-2xl uppercase leading-none">
                 Vereditos
               </h2>
@@ -390,6 +420,9 @@ function CriterionSide({
           style={{ width: `${(score ?? 0) * 10}%`, animationDelay: `${delay}ms` }}
         />
       </div>
+      {criterion === "consumo" && consumoLabel(car.details) && (
+        <p className="mt-3 font-display text-xl leading-none">{consumoLabel(car.details)}</p>
+      )}
       <p className="mt-3 text-[12px] leading-snug text-paper-night/75">{text}</p>
       {detail?.confidence && (
         <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-paper-night/45">
@@ -463,6 +496,77 @@ function Offers({ car }: { car: CompareCar }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function Usage({ car }: { car: CompareCar }) {
+  const d = car.details;
+  const consumo = consumoLabel(d);
+  const ipva = d?.ipva;
+  const manutencao = d?.manutencao;
+  const obs = d?.observacoes;
+
+  return (
+    <div className="border border-paper-night/25 p-4">
+      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-paper-night/50">
+        {car.brand} · {car.year}
+      </p>
+      <dl className="mt-3 space-y-3">
+        <UsageRow
+          label="ipva"
+          value={
+            ipva?.valor != null
+              ? `${brl(ipva.valor)}${ipva.percentual != null ? ` · ${ipva.percentual}%` : ""}${
+                  ipva.estado ? ` · ${ipva.estado}` : ""
+                }`
+              : "n/d"
+          }
+        />
+        <UsageRow
+          label="revisão 10 mil km"
+          value={
+            manutencao?.revisao != null
+              ? `${brl(manutencao.revisao)}${manutencao.pecas ? ` · peças ${manutencao.pecas}` : ""}`
+              : (manutencao?.pecas ?? "n/d")
+          }
+        />
+        <UsageRow label="consumo" value={consumo ?? "n/d"} />
+      </dl>
+
+      {obs && (obs.bons.length > 0 || obs.ruins.length > 0) && (
+        <div className="mt-4 grid gap-3 border-t border-paper-night/20 pt-3 sm:grid-cols-2">
+          <div>
+            <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-verify">elogiam</p>
+            <ul className="mt-1 space-y-1 text-[11px] leading-snug text-paper-night/75">
+              {obs.bons.map((item) => (
+                <li key={item}>+ {item}</li>
+              ))}
+              {!obs.bons.length && <li className="text-paper-night/40">n/d</li>}
+            </ul>
+          </div>
+          <div>
+            <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-accent">reclamam</p>
+            <ul className="mt-1 space-y-1 text-[11px] leading-snug text-paper-night/75">
+              {obs.ruins.map((item) => (
+                <li key={item}>− {item}</li>
+              ))}
+              {!obs.ruins.length && <li className="text-paper-night/40">n/d</li>}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UsageRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-paper-night/10 pb-2">
+      <dt className="font-mono text-[9px] uppercase tracking-[0.14em] text-paper-night/50">
+        {label}
+      </dt>
+      <dd className="text-right font-mono text-[11px] text-paper-night/85">{value}</dd>
     </div>
   );
 }

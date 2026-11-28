@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "./db";
 import { price as fipePrice, resolveCar } from "./fipe";
 import { extractJson, gemini, groq, KeyError } from "./llm";
-import { canonicalUrl, searchYear } from "./pure";
+import { canonicalUrl, cleanDetails, searchYear } from "./pure";
 import { webSearch, type SearchHit } from "./search";
 import { reviewPrompt, researchPrompt, type CarInput } from "./prompts";
 import { clamp, cleanWeights, median } from "./ranking";
@@ -43,6 +43,7 @@ const ResearchSchema = z.object({
     .default([]),
   summary: z.string().nullish(),
   notes: z.string().nullish(),
+  details: z.unknown().optional(),
 });
 
 type Research = z.infer<typeof ResearchSchema>;
@@ -257,7 +258,7 @@ export async function runAnalysis(
     // 03 · Gemini estrutura
     emit({ type: "step", step: "gemini", status: "start" });
     const tGemini = Date.now();
-    const g = await gemini(researchPrompt(car, input.budget, fipe, hits) + yearRule);
+    const g = await gemini(researchPrompt(car, input.budget, fipe, hits) + yearRule, undefined, 6000);
     await d.insert(runs).values({
       analysisId,
       provider: "gemini",
@@ -273,6 +274,7 @@ export async function runAnalysis(
     let criteria = normalizeCriteria(parsed.data);
     let offers = parsed.data.offers;
     let reviewNotes: string | null = null;
+    let reviewDetails: unknown = null;
     emit({
       type: "step",
       step: "gemini",
@@ -289,6 +291,7 @@ export async function runAnalysis(
       if (review.success) {
         criteria = mergeScores(criteria, normalizeCriteria(review.data));
         reviewNotes = review.data.notes ?? null;
+        reviewDetails = review.data.details ?? null;
         const urls = new Set(offers.map((o) => toUrl(o.url)).filter(Boolean));
         offers = [...offers, ...review.data.offers.filter((o) => !urls.has(toUrl(o.url)))];
         await d.insert(runs).values({
@@ -409,6 +412,7 @@ export async function runAnalysis(
           model: g.model,
           searched,
           fipeReference: fipeRef,
+          details: cleanDetails(parsed.data.details) ?? cleanDetails(reviewDetails),
           sources: hits.map((h) => h.url).slice(0, 12),
         },
       })

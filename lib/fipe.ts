@@ -1,4 +1,4 @@
-import { carFamily, familyName, normalizeFipe } from "./pure";
+import { carFamily, normalizeFipe } from "./pure";
 
 const BASE = "https://parallelum.com.br/fipe/api/v1/carros";
 
@@ -44,17 +44,10 @@ export async function brands(): Promise<FipeBrand[]> {
   return normalizeFipe(await get<FipeBrand[]>("/marcas"));
 }
 
-/** Uma entrada por carro diferente: dezenas de versões da FIPE viram uma família. */
+/** Lista completa da FIPE: o seletor mostra todas as versões com o nome inteiro. */
 export async function models(brand: string): Promise<FipeModel[]> {
   const data = await get<{ modelos: FipeModel[] }>(`/marcas/${brand}/modelos`);
-  const byFamily = new Map<string, FipeModel>();
-  for (const m of normalizeFipe(data.modelos)) {
-    const family = carFamily(null, m.nome).toLocaleLowerCase("pt-BR");
-    if (!byFamily.has(family)) {
-      byFamily.set(family, { codigo: m.codigo, nome: familyName(m.nome) });
-    }
-  }
-  return [...byFamily.values()];
+  return normalizeFipe(data.modelos);
 }
 
 export async function years(brand: string, model: string): Promise<FipeYear[]> {

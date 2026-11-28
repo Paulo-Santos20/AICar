@@ -82,6 +82,43 @@ const RESEARCH_SCHEMA = {
     },
     summary: { type: "STRING", nullable: true },
     notes: { type: "STRING", nullable: true },
+    details: {
+      type: "OBJECT",
+      nullable: true,
+      properties: {
+        consumo: {
+          type: "OBJECT",
+          properties: {
+            cidade: { type: "NUMBER", nullable: true },
+            estrada: { type: "NUMBER", nullable: true },
+            fonte: { type: "STRING", nullable: true },
+          },
+        },
+        ipva: {
+          type: "OBJECT",
+          properties: {
+            percentual: { type: "NUMBER", nullable: true },
+            valor: { type: "NUMBER", nullable: true },
+            estado: { type: "STRING", nullable: true },
+          },
+        },
+        manutencao: {
+          type: "OBJECT",
+          properties: {
+            revisao: { type: "NUMBER", nullable: true },
+            pecas: { type: "STRING", nullable: true },
+            nota: { type: "NUMBER", nullable: true },
+          },
+        },
+        observacoes: {
+          type: "OBJECT",
+          properties: {
+            bons: { type: "ARRAY", items: { type: "STRING" } },
+            ruins: { type: "ARRAY", items: { type: "STRING" } },
+          },
+        },
+      },
+    },
   },
   required: ["criteria", "offers"],
 };

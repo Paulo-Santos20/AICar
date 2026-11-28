@@ -131,6 +131,92 @@ export function canonicalUrl(value: string | null): string | null {
   }
 }
 
+/** Custos e uso extraídos das fontes — tudo opcional: sem fonte, fica n/d. */
+export type CarDetails = {
+  consumo?: { cidade: number | null; estrada: number | null; fonte: string | null };
+  ipva?: { percentual: number | null; valor: number | null; estado: string | null };
+  manutencao?: { revisao: number | null; pecas: string | null; nota: number | null };
+  observacoes?: { bons: string[]; ruins: string[] };
+};
+
+function detailNumber(value: unknown, max: number): number | null {
+  let text: string;
+  if (typeof value === "number") text = String(value);
+  else if (typeof value === "string") text = value.trim();
+  else return null;
+  text = text.replace(/[^\d,.-]/g, "");
+  if (!text) return null;
+  // "2.135" é milhar no pt-BR; "11,9" é decimal.
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(text)) text = text.replace(/\./g, "").replace(",", ".");
+  else text = text.replace(",", ".");
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > max) return null;
+  return Math.round(n * 10) / 10;
+}
+
+function detailText(value: unknown, max = 160): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
+}
+
+function detailList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((v) => detailText(v, 160))
+    .filter((v): v is string => Boolean(v))
+    .slice(0, 5);
+}
+
+/** Saneia o bloco `details` do modelo; null quando não veio nada aproveitável. */
+export function cleanDetails(input: unknown): CarDetails | null {
+  if (!input || typeof input !== "object") return null;
+  const raw = input as Record<string, unknown>;
+  const obj = (key: string) =>
+    raw[key] && typeof raw[key] === "object" ? (raw[key] as Record<string, unknown>) : {};
+  const consumo = obj("consumo");
+  const ipva = obj("ipva");
+  const manutencao = obj("manutencao");
+  const observacoes = obj("observacoes");
+
+  const out: CarDetails = {};
+  const c = {
+    cidade: detailNumber(consumo.cidade, 50),
+    estrada: detailNumber(consumo.estrada, 50),
+    fonte: detailText(consumo.fonte, 80),
+  };
+  if (c.cidade != null || c.estrada != null) out.consumo = c;
+
+  const i = {
+    percentual: detailNumber(ipva.percentual, 10),
+    valor: detailNumber(ipva.valor, 100_000),
+    estado: detailText(ipva.estado, 40),
+  };
+  if (i.percentual != null || i.valor != null) out.ipva = i;
+
+  const m = {
+    revisao: detailNumber(manutencao.revisao, 100_000),
+    pecas: detailText(manutencao.pecas, 60),
+    nota: detailNumber(manutencao.nota, 10),
+  };
+  if (m.revisao != null || m.pecas != null) out.manutencao = m;
+
+  const o = { bons: detailList(observacoes.bons), ruins: detailList(observacoes.ruins) };
+  if (o.bons.length || o.ruins.length) out.observacoes = o;
+
+  return Object.keys(out).length ? out : null;
+}
+
+/** "11,9 cidade · 15,5 estrada km/l" — null quando não há número. */
+export function consumoLabel(details: CarDetails | null | undefined) {
+  const c = details?.consumo;
+  if (!c) return null;
+  const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const parts = [
+    c.cidade != null ? `${n(c.cidade)} cidade` : null,
+    c.estrada != null ? `${n(c.estrada)} estrada` : null,
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(" · ")} km/l` : null;
+}
+
 export function extractJson<T>(text: string): T {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const raw = fenced ? fenced[1] : text;

@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { addOffer } from "@/app/actions";
 import { Stamp, scoreTone, statusLabel, statusTone } from "@/components/Stamp";
 import { brl, dateBR, dateTimeBR } from "@/lib/format";
-import { mileageBandLabel, OFFER_STATES } from "@/lib/pure";
+import { exportUrl } from "@/lib/export";
+import { cleanDetails, consumoLabel, mileageBandLabel, OFFER_STATES } from "@/lib/pure";
 import { getAnalysis } from "@/lib/queries";
 import { CRITERIA } from "@/lib/ranking";
 
@@ -22,7 +23,14 @@ export default async function AnalysisPage({
 
   const { car, analysis, scores, scoreMap, composite, offers, runs, price } = data;
   const rationale = new Map(scores.map((s) => [s.criterion, s]));
-  const meta = (analysis.meta ?? {}) as { summary?: string; sources?: string[]; review?: string };
+  const meta = (analysis.meta ?? {}) as {
+    summary?: string;
+    sources?: string[];
+    review?: string;
+    details?: unknown;
+  };
+  const details = cleanDetails(meta.details);
+  const consumo = consumoLabel(details);
   const completeness = analysis.completeness;
 
   return (
@@ -60,6 +68,12 @@ export default async function AnalysisPage({
               critérios {completeness.criteria} · ofertas {completeness.offers}
             </p>
           )}
+          <a
+            href={exportUrl({ scope: "analise", id: analysis.id })}
+            className="font-mono text-[9px] uppercase tracking-[0.14em] text-accent underline"
+          >
+            exportar ficha (csv)
+          </a>
         </div>
       </header>
 
@@ -69,6 +83,79 @@ export default async function AnalysisPage({
         <Cell label="mercado (mediana)" value={brl(analysis.marketMedian)} />
         <Cell label="preço no score" value={brl(price)} />
       </div>
+
+      {details && (
+        <section className="mt-6 border-b border-rule pb-6">
+          <h2 className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-2">
+            custos e uso
+          </h2>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">ipva</p>
+              <p className="mt-1 font-display text-xl leading-none">
+                {details.ipva?.valor != null ? brl(details.ipva.valor) : "n/d"}
+              </p>
+              <p className="mt-1 font-mono text-[10px] text-ink-2">
+                {[
+                  details.ipva?.percentual != null ? `${details.ipva.percentual}%` : null,
+                  details.ipva?.estado,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "alíquota n/d"}
+              </p>
+            </div>
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">
+                revisão 10 mil km
+              </p>
+              <p className="mt-1 font-display text-xl leading-none">
+                {details.manutencao?.revisao != null ? brl(details.manutencao.revisao) : "n/d"}
+              </p>
+              <p className="mt-1 font-mono text-[10px] text-ink-2">
+                {details.manutencao?.pecas ? `peças ${details.manutencao.pecas}` : "peças n/d"}
+                {details.manutencao?.nota != null
+                  ? ` · nota ${details.manutencao.nota.toFixed(1)}/10`
+                  : ""}
+              </p>
+            </div>
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">consumo</p>
+              <p className="mt-1 font-display text-xl leading-none">{consumo ?? "n/d"}</p>
+              <p className="mt-1 font-mono text-[10px] text-ink-2">
+                {details.consumo?.fonte ?? "fonte n/d"}
+              </p>
+            </div>
+          </div>
+
+          {details.observacoes &&
+            (details.observacoes.bons.length > 0 || details.observacoes.ruins.length > 0) && (
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-verify">
+                    o que elogiam
+                  </p>
+                  <ul className="mt-1 space-y-1 text-[12px] leading-snug text-ink-2">
+                    {details.observacoes.bons.map((item) => (
+                      <li key={item}>+ {item}</li>
+                    ))}
+                    {!details.observacoes.bons.length && <li>n/d</li>}
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-accent">
+                    o que reclamam
+                  </p>
+                  <ul className="mt-1 space-y-1 text-[12px] leading-snug text-ink-2">
+                    {details.observacoes.ruins.map((item) => (
+                      <li key={item}>− {item}</li>
+                    ))}
+                    {!details.observacoes.ruins.length && <li>n/d</li>}
+                  </ul>
+                </div>
+              </div>
+            )}
+        </section>
+      )}
 
       {meta.summary && (
         <blockquote className="mt-6 border-l-2 border-accent pl-4 text-[14px] leading-relaxed">
@@ -113,9 +200,16 @@ export default async function AnalysisPage({
                     )}
                   </div>
                   <p className="mt-2 max-w-xl text-[12px] leading-snug text-ink-2">
-                    {criterion.id === "preco"
-                      ? `FIPE ${brl(analysis.fipePrice)} · mercado ${brl(analysis.marketMedian)} · âncora: 10 até ${brl(analysis.budget / 2)}, 5 no teto.`
-                      : (detail?.rationale || "sem justificativa registrada")}
+                    {criterion.id === "preco" ? (
+                      `FIPE ${brl(analysis.fipePrice)} · mercado ${brl(analysis.marketMedian)} · âncora: 10 até ${brl(analysis.budget / 2)}, 5 no teto.`
+                    ) : (
+                      <>
+                        {criterion.id === "consumo" && consumo && (
+                          <span className="mr-2 font-display text-base">{consumo}</span>
+                        )}
+                        {detail?.rationale || "sem justificativa registrada"}
+                      </>
+                    )}
                   </p>
                   {detail?.confidence && (
                     <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">
