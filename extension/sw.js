@@ -1,9 +1,11 @@
 importScripts("sources.js");
 
 const ALARM = "carai-coleta";
-const BATCH = 3;
-const LOCK_MS = 50 * 60 * 1000;
+const BATCH = 4;
+const LOCK_MS = 15 * 60 * 1000;
+const SOURCE_COOLDOWN_MS = 30 * 60 * 1000;
 const DETAIL_LIMIT = 6;
+const BACKFILL_BATCHES = 8;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -27,6 +29,13 @@ async function fetchText(url, tries = 2) {
     }
   }
   throw last;
+}
+
+/** 403 repetido da fonte ganha uma pausa curta para não virar bloqueio. */
+async function cooldownSource(source, error) {
+  if (!/403/.test(String(error?.message ?? error))) return;
+  const { sourceCooldown = {} } = await chrome.storage.local.get("sourceCooldown");
+  await chrome.storage.local.set({ sourceCooldown: { ...sourceCooldown, [source]: Date.now() } });
 }
 
 async function collectWebmotors(searchUrl) {
@@ -74,63 +83,81 @@ async function collectDetails(base, headers, analysisId, result) {
   return enriched.enriched || 0;
 }
 
-/** Preenche fotos de anúncios antigos, sem mexer em preço nem mediana. */
+/** Varre fotos faltantes em lotes retomáveis, sem mexer em preço nem mediana. */
 async function backfillPhotos(base, headers) {
-  const response = await fetch(`${base}/api/collect/missing`, { headers, cache: "no-store" });
-  if (!response.ok) throw new Error(`fotos: HTTP ${response.status}`);
-  const { groups = [] } = await response.json();
   let enriched = 0;
-  for (const group of groups) {
-    const pages = [];
-    for (const { url, source } of group.urls || []) {
-      try {
-        const content = await fetchText(detailTarget(url, source), 1);
-        pages.push({ type: "detail", source, url, content });
-      } catch {
-        // Anúncio fora do ar não bloqueia os outros.
+  let batches = 0;
+  let pending = 0;
+  while (batches < BACKFILL_BATCHES) {
+    const response = await fetch(`${base}/api/collect/missing`, { headers, cache: "no-store" });
+    if (!response.ok) throw new Error(`fotos: HTTP ${response.status}`);
+    const { groups = [], pending: remaining = 0 } = await response.json();
+    pending = remaining;
+    if (!groups.length) break;
+
+    let batchEnriched = 0;
+    for (const group of groups) {
+      const pages = [];
+      for (const { url, source } of group.urls || []) {
+        try {
+          const content = await fetchText(detailTarget(url, source), 1);
+          pages.push({ type: "detail", source, url, content });
+        } catch {
+          // Anúncio fora do ar não bloqueia os outros.
+        }
+        await delay(300);
       }
-      await delay(500);
+      if (!pages.length) continue;
+      try {
+        const result = await ingest(base, headers, group.analysisId, pages);
+        const count = result.enriched || 0;
+        batchEnriched += count;
+        enriched += count;
+      } catch (error) {
+        await log(`fotos: ${error.message}`);
+      }
     }
-    if (!pages.length) continue;
-    try {
-      const result = await ingest(base, headers, group.analysisId, pages);
-      enriched += result.enriched || 0;
-    } catch (error) {
-      await log(`fotos: ${error.message}`);
-    }
+    batches++;
+    // Nada saiu da fila: são anúncios mortos. Outro ciclo tenta de novo.
+    if (!batchEnriched) break;
   }
-  return enriched;
+  return { enriched, batches, pending };
+}
+
+async function sweepPhotos(base, headers) {
+  const result = await backfillPhotos(base, headers);
+  await log(
+    `fotos: ${result.enriched} anúncio(s) em ${result.batches} lote(s) · ${result.pending} pendente(s)`,
+  );
+  return result;
 }
 
 async function collectCar(car, base, headers) {
   const urls = searchUrls(car);
-  const sources = await Promise.allSettled([
-    fetchText(urls.olx).then((content) => ({ type: "search", source: "olx.com.br", url: urls.olx, content })),
-    collectWebmotors(urls.webmotors).then((content) => ({
-      type: "search",
-      source: "webmotors.com.br",
-      url: urls.webmotors,
-      content,
-    })),
-    fetchText(urls.mobiauto).then((content) => ({
-      type: "search",
-      source: "mobiauto.com.br",
-      url: urls.mobiauto,
-      content,
-    })),
-    fetchText(urls.napista).then((content) => ({
-      type: "search",
-      source: "napista.com.br",
-      url: urls.napista,
-      content,
-    })),
-  ]);
+  const entries = Object.values(urls).flat().map((url) => ({ url, source: sourceOf(url) }));
+  const { sourceCooldown = {} } = await chrome.storage.local.get("sourceCooldown");
+  const now = Date.now();
+  const active = entries.filter(
+    ({ source }) => !sourceCooldown[source] || now - sourceCooldown[source] > SOURCE_COOLDOWN_MS,
+  );
 
-  const pages = sources.filter((item) => item.status === "fulfilled").map((item) => item.value);
+  const settled = await Promise.allSettled(
+    active.map(async ({ url, source }) => {
+      const content =
+        source === "webmotors.com.br" ? await collectWebmotors(url) : await fetchText(url);
+      return { type: "search", source, url, content };
+    }),
+  );
+
+  const pages = [];
+  for (let i = 0; i < settled.length; i++) {
+    if (settled[i].status === "fulfilled") pages.push(settled[i].value);
+    else await cooldownSource(active[i].source, settled[i].reason);
+  }
   if (!pages.length) throw new Error(`${car.model}: nenhuma fonte respondeu`);
   const result = await ingest(base, headers, car.id, pages);
   const details = await collectDetails(base, headers, car.id, result);
-  return `${car.model} ${car.year}: ${result.offers} ofertas${details ? ` · ${details} detalhes` : ""} (${pages.map((p) => p.source).join("/")})`;
+  return `${car.model} ${car.year}: ${pages.length} páginas · ${result.offers} ofertas${details ? ` · ${details} detalhes` : ""}`;
 }
 
 async function run() {
@@ -166,18 +193,18 @@ async function run() {
     await delay(1000);
   }
   await chrome.storage.local.set({ cursor: (cursor + batch.length) % cars.length });
-  let photos = 0;
+  let photos = { enriched: 0, batches: 0, pending: 0 };
   try {
-    photos = await backfillPhotos(base, headers);
+    photos = await sweepPhotos(base, headers);
   } catch (error) {
     await log(`fotos: ${error.message}`);
   }
-  await log(`${messages.join(" · ")}${photos ? ` · ${photos} foto(s) antigas` : ""}`);
-  return { messages, photos };
+  await log(`${messages.join(" · ")}${photos.pending ? ` · ${photos.pending} anúncio(s) aguardando fotos` : ""}`);
+  return { messages, photos: photos.enriched, pending: photos.pending };
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create(ALARM, { periodInMinutes: 60 });
+  chrome.alarms.create(ALARM, { periodInMinutes: 20 });
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -187,6 +214,22 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (message?.type === "runNow") {
     run()
+      .then((result) => reply({ ok: true, ...result }))
+      .catch((error) => reply({ ok: false, error: error.message }));
+    return true;
+  }
+  if (message?.type === "sweepNow") {
+    chrome.storage.local
+      .get(["token", "baseUrl"])
+      .then(async (state) => {
+        if (!state.token) throw new Error("token não configurado");
+        const base = (state.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
+        const headers = {
+          Authorization: `Bearer ${state.token}`,
+          "Content-Type": "application/json",
+        };
+        return sweepPhotos(base, headers);
+      })
       .then((result) => reply({ ok: true, ...result }))
       .catch((error) => reply({ ok: false, error: error.message }));
     return true;

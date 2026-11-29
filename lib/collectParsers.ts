@@ -22,6 +22,7 @@ export const ingestSchema = z.object({
 export type OfferDetail = {
   description?: string;
   photos?: string[];
+  photoCount?: number;
   year?: number;
   version?: string;
   city?: string;
@@ -112,8 +113,10 @@ function wmFields(rec: Obj): OfferDetail {
   const spec = asObj(rec.Specification) ?? {};
   const seller = asObj(rec.Seller) ?? {};
   const color = asObj(spec.Color);
+  const photos = wmPhotos(rec);
   return {
-    photos: wmPhotos(rec),
+    photos,
+    photoCount: photos.length,
     version: text(spec.Version) || undefined,
     city: text(seller.City) || undefined,
     state: text(seller.State) || undefined,
@@ -395,6 +398,7 @@ export function parseOlxDetail(content: string): OfferDetail | null {
     const ad = asObj(layer?.adDetail) ?? {};
     const props = layer?.adProperties;
     const images = Array.isArray(car.image) ? car.image : [car.image].filter(Boolean);
+    const expected = Number(ad.pictures);
     const year = Number(text(ad.regdate || car.modelDate).slice(0, 4)) || undefined;
     const features = olxSectionTexts(content, "Opcionais deste veículo");
     const sellerHighlights = olxSectionTexts(content, "Diferenciais do vendedor");
@@ -402,6 +406,7 @@ export function parseOlxDetail(content: string): OfferDetail | null {
     const detail: OfferDetail = {
       description: cleanText(car.description),
       photos: httpUrls(images),
+      ...(Number.isFinite(expected) && expected > 0 ? { photoCount: expected } : {}),
       seller: text(ad.sellerName) || text(asObj(block)?.name) || undefined,
       version: text(ad.version) || text(car.model) || undefined,
       city: text(ad.municipality) || undefined,
@@ -444,6 +449,7 @@ export function parseMobiautoDetail(content: string): OfferDetail | null {
   const detail: OfferDetail = {
     description: cleanText(deal.comments),
     photos: photos.slice(0, MAX_PHOTOS),
+    photoCount: photos.length,
     version: text(deal.trimName) || undefined,
     city: text(deal.dealerCity) || undefined,
     state: text(deal.dealerState) || undefined,
@@ -480,13 +486,57 @@ export function parseWebmotorsDetail(content: string): OfferDetail | null {
     const root = asObj(block);
     const car = asObj(root?.itemOffered) ?? (text(root?.["@type"]) === "Car" ? root : null);
     if (!car) continue;
+    const photos = httpUrls(Array.isArray(car.image) ? car.image : []);
     return {
       description: cleanText(car.description),
-      photos: httpUrls(Array.isArray(car.image) ? car.image : []),
+      photos,
+      photoCount: photos.length,
       seller: text(root?.seller && asObj(root.seller)?.name) || undefined,
     };
   }
   return null;
+}
+
+/** Detalhe da Napista: __NEXT_DATA__ traz descrição, galeria e specs em offer.offer. */
+export function parseNapistaDetail(content: string): OfferDetail | null {
+  const wrapper = asObj(asObj(nextData(content)?.props)?.pageProps);
+  const offer = asObj(asObj(wrapper?.offer)?.offer);
+  if (!offer || !num(offer.price)) return null;
+
+  const rawPhotos = Array.isArray(offer.photos) ? [...offer.photos] : [];
+  const photoOrder = (item: unknown) => Number(asObj(item)?.order) || 0;
+  rawPhotos.sort((a, b) => photoOrder(a) - photoOrder(b));
+  const photos = rawPhotos
+    .map((item) => text(asObj(item)?.url ?? asObj(item)?.externalUrl ?? item))
+    .filter((url) => url.startsWith("http"))
+    .slice(0, MAX_PHOTOS);
+
+  const equipmentNames = (value: unknown): string[] =>
+    (Array.isArray(value) ? value : [])
+      .map((item) => text(asObj(item)?.name ?? asObj(item)?.label ?? item))
+      .filter(Boolean);
+  const features = [
+    ...equipmentNames(offer.equipments),
+    ...equipmentNames(offer.features),
+  ].filter((name, index, all) => all.indexOf(name) === index);
+
+  const detail: OfferDetail = {
+    description: cleanText(offer.description),
+    photos,
+    photoCount: rawPhotos.length,
+    version: text(offer.versionName) || undefined,
+    city: text(asObj(offer.location)?.city) || undefined,
+    state: text(asObj(offer.location)?.state) || undefined,
+    color: text(offer.color) || undefined,
+    fuel: text(offer.fuelType) || undefined,
+    gearbox: text(offer.transmissionType) || undefined,
+    seller: text(offer.seller) || undefined,
+    plateEnd: text(offer.endOfPlate) || undefined,
+    features: features.length ? features.slice(0, 40) : undefined,
+  };
+  const year = num(offer.modelYear) ?? num(offer.manufacturedYear);
+  if (year) detail.year = year;
+  return detail;
 }
 
 export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]) {
@@ -514,7 +564,7 @@ export function parseDetailPages(pages: z.infer<typeof ingestSchema>["pages"]) {
           ? parseMobiautoDetail(page.content)
           : page.source === "webmotors.com.br"
             ? parseWebmotorsDetail(page.content)
-            : null;
+            : parseNapistaDetail(page.content);
     if (detail && Object.values(detail).some(Boolean)) {
       out.push({ url: page.url, source: page.source, detail });
     }

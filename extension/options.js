@@ -28,4 +28,14 @@ $("runNow").addEventListener("click", async () => {
   refresh();
 });
 
+$("sweepNow").addEventListener("click", async () => {
+  message("Varrendo fotos…");
+  const result = await chrome.runtime.sendMessage({ type: "sweepNow" });
+  message(
+    result.error ||
+      `${result.enriched || 0} foto(s) em ${result.batches || 0} lote(s) · ${result.pending || 0} pendente(s)`,
+  );
+  refresh();
+});
+
 refresh();

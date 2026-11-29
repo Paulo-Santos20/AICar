@@ -5,44 +5,54 @@ import { offers } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
 
-const SOURCES = ["olx.com.br", "webmotors.com.br", "mobiauto.com.br"];
+const SOURCES = ["olx.com.br", "webmotors.com.br", "mobiauto.com.br", "napista.com.br"];
 
-/** Anúncios antigos sem foto, para a extensão buscar o detalhe em segundo plano. */
+/** Fila de anúncios com foto/descrição incompletas, para a extensão buscar em segundo plano. */
 export async function GET(request: Request) {
   if (!collectorAuthorized(request)) {
     return Response.json({ error: "Não autorizado" }, { status: 401 });
   }
 
-  const rows = await db()
-    .select({ analysisId: offers.analysisId, url: offers.url, source: offers.source })
-    .from(offers)
-    .where(
-      and(
-        ne(offers.kind, "fipe"),
-        inArray(offers.source, SOURCES),
-        sql`${offers.url} is not null`,
-        or(
-          isNull(offers.photos),
-          sql`jsonb_array_length(${offers.photos}) = 0`,
-          isNull(offers.description),
-          sql`length(btrim(${offers.description})) = 0`,
-          isNull(offers.details),
-          sql`${offers.details}->>'schema' is null`,
-        ),
-      ),
-    )
-    .orderBy(desc(offers.capturedAt))
-    .limit(48);
+  const where = and(
+    ne(offers.kind, "fipe"),
+    inArray(offers.source, SOURCES),
+    sql`${offers.url} is not null`,
+    or(
+      isNull(offers.photos),
+      sql`jsonb_array_length(${offers.photos}) = 0`,
+      isNull(offers.description),
+      sql`length(btrim(${offers.description})) = 0`,
+      isNull(offers.details),
+      sql`${offers.details}->>'schema' is null`,
+      sql`coalesce((${offers.details}->>'photoCount')::int, 0) > coalesce(jsonb_array_length(${offers.photos}), 0)`,
+      sql`${offers.details}->>'schema' = '2' and ${offers.details}->>'detailAt' is null`,
+    ),
+  );
+
+  const [rows, counted] = await Promise.all([
+    db()
+      .select({ analysisId: offers.analysisId, url: offers.url, source: offers.source })
+      .from(offers)
+      .where(where)
+      .orderBy(desc(offers.capturedAt))
+      .limit(96),
+    db()
+      .select({ total: sql<number>`count(*)::int` })
+      .from(offers)
+      .where(where),
+  ]);
 
   const groups = new Map<number, { analysisId: number; urls: { url: string; source: string }[] }>();
+  const seen = new Set<string>();
   for (const row of rows) {
-    if (!row.url) continue;
+    if (!row.url || seen.has(row.url)) continue;
     const group = groups.get(row.analysisId) ?? { analysisId: row.analysisId, urls: [] };
-    if (group.urls.length >= 6) continue;
+    if (group.urls.length >= 12) continue;
+    seen.add(row.url);
     group.urls.push({ url: row.url, source: row.source ?? "" });
     groups.set(row.analysisId, group);
-    if (groups.size >= 2) break;
+    if (groups.size >= 8) break;
   }
 
-  return Response.json({ groups: [...groups.values()] });
+  return Response.json({ groups: [...groups.values()], pending: Number(counted[0]?.total ?? 0) });
 }

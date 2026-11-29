@@ -23,10 +23,10 @@ export function collectorAuthorized(request: Request) {
 }
 
 const MAX_PER_SOURCE: Record<string, number> = {
-  "olx.com.br": 4,
-  "napista.com.br": 6,
-  "webmotors.com.br": 1,
-  "mobiauto.com.br": 4,
+  "olx.com.br": 10,
+  "napista.com.br": 12,
+  "webmotors.com.br": 3,
+  "mobiauto.com.br": 8,
 };
 
 const DETAIL_SOURCES = ["olx.com.br", "mobiauto.com.br", "webmotors.com.br"];
@@ -162,6 +162,7 @@ function detailFields(detail: OfferDetail) {
   for (const key of [
     "description",
     "photos",
+    "photoCount",
     "year",
     "version",
     "city",
@@ -218,9 +219,14 @@ export async function applyDetailPages(
       if (!offer) continue;
       const fields = detailFields(detail);
       if (!Object.keys(fields).length) continue;
-      const merged: OfferDetails = { ...(offer.details ?? {}), schema: 2 };
+      const merged: OfferDetails = {
+        ...(offer.details ?? {}),
+        schema: 2,
+        detailAt: new Date().toISOString(),
+      };
       for (const key of [
         "version",
+        "photoCount",
         "city",
         "state",
         "color",
@@ -242,7 +248,10 @@ export async function applyDetailPages(
         .update(offersTable)
         .set({
           description: fields.description ?? offer.description,
-          photos: fields.photos?.length ? fields.photos : offer.photos,
+          photos:
+            fields.photos?.length && fields.photos.length >= (offer.photos?.length ?? 0)
+              ? fields.photos
+              : offer.photos,
           year: fields.year ?? offer.year,
           details: merged,
         })

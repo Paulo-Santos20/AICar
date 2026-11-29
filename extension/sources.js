@@ -13,11 +13,20 @@ function slug(value) {
 
 function searchUrls(car) {
   const family = car.family || car.model.split(" ")[0];
+  const year = Number(car.year);
+  const brand = slug(car.brand);
+  const model = slug(family);
+  const query = encodeURIComponent(`${car.brand} ${family} ${year}`);
   return {
-    olx: `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${encodeURIComponent(`${car.brand} ${family} ${car.year}`)}`,
-    webmotors: `https://www.webmotors.com.br/carros/brasil/${slug(car.brand)}/${slug(family)}?anoDe=${car.year}&anoAte=${car.year}`,
-    mobiauto: `https://www.mobiauto.com.br/comprar/carros/brasil/${slug(car.brand)}/${slug(family)}`,
-    napista: `https://napista.com.br/busca/${slug(car.brand)}/${slug(family)}/${car.year}`,
+    // OLX pagina com `o`; Mobiauto com `page`; Napista não pagina, mas o ano muda o resultado.
+    olx: [1, 2].map((o) => `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${query}&o=${o}`),
+    webmotors: [
+      `https://www.webmotors.com.br/carros/brasil/${brand}/${model}?anoDe=${year - 1}&anoAte=${year + 1}`,
+    ],
+    mobiauto: [1, 2].map((page) => `https://www.mobiauto.com.br/comprar/carros/brasil/${brand}/${model}?page=${page}`),
+    napista: [year - 1, year, year + 1].map(
+      (y) => `https://napista.com.br/busca/${brand}/${model}/${y}`,
+    ),
   };
 }
 

@@ -38,6 +38,8 @@ export type Completeness = {
 export type OfferDetails = {
   // schema=2 marca detalhe já enriquecido pelo fluxo completo (evita refetch infinito).
   schema?: number;
+  photoCount?: number;
+  detailAt?: string;
   version?: string;
   city?: string;
   state?: string;

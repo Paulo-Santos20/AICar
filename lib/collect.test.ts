@@ -5,6 +5,7 @@ import {
   parseDetailPages,
   parseMobiautoCards,
   parseMobiautoDetail,
+  parseNapistaDetail,
   parseWebmotorsDetail,
   parseMobiautoNext,
   parseOlxDetail,
@@ -106,6 +107,33 @@ const mobiautoDetailHtml = `<html><script id="__NEXT_DATA__" type="application/j
   },
 })}</script></html>`;
 
+const napistaDetailHtml = `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+  props: {
+    pageProps: {
+      offer: {
+        offer: {
+          price: 60900,
+          versionName: "Onix 1.0",
+          description: "Onix Hatch<br>2020<br>97.000 km",
+          modelYear: 2020,
+          seller: "Jackstar Veículos",
+          location: { city: "Curitiba", state: "Paraná" },
+          color: "Prata",
+          fuelType: "Flex",
+          transmissionType: "Manual",
+          endOfPlate: "4",
+          equipments: [{ name: "Ar condicionado" }],
+          features: [{ label: "Air bag" }],
+          photos: [
+            { url: "https://storage.napista.com.br/2.jpg", order: 1 },
+            { url: "https://storage.napista.com.br/1.jpg", order: 0 },
+          ],
+        },
+      },
+    },
+  },
+})}</script></html>`;
+
 const olxDetailHtml = `<html><script type="application/ld+json">${JSON.stringify({
   "@type": "Person",
   name: "M2 Autos",
@@ -148,6 +176,7 @@ const olxFullDetailHtml = `<html>
       detail: {
         adDetail: {
           sellerName: "zeusmultimarcasadm",
+          pictures: 18,
           version: "Hatch 1.0 12V Flex Mec. 4P",
           municipality: "Recife",
           state: "PE",
@@ -252,6 +281,7 @@ test("OLX: detalhe traz descrição, galeria e vendedor", () => {
 test("OLX: descrição integral, 18 fotos, specs e seções do anúncio", () => {
   const detail = parseOlxDetail(olxFullDetailHtml);
   assert.equal(detail?.photos?.length, 18);
+  assert.equal(detail?.photoCount, 18);
   assert.ok((detail?.description?.length ?? 0) > 4000);
   assert.match(detail?.description ?? "", /FIM DA DESCRIÇÃO/);
   assert.equal(detail?.year, 2021);
@@ -274,6 +304,18 @@ test("Mobiauto: detalhe traz itens de série e especificações", () => {
   assert.equal(detail?.color, "Prata");
   assert.equal(detail?.features?.[0], "Ar condicionado");
   assert.equal(detail?.photos?.length, 1);
+});
+
+test("Napista: detalhe traz descrição, galeria ordenada e equipamentos", () => {
+  const detail = parseNapistaDetail(napistaDetailHtml);
+  assert.equal(detail?.year, 2020);
+  assert.equal(detail?.seller, "Jackstar Veículos");
+  assert.equal(detail?.city, "Curitiba");
+  assert.equal(detail?.photoCount, 2);
+  assert.equal(detail?.photos?.length, 2);
+  assert.match(detail?.photos?.[0] ?? "", /\/1\.jpg$/);
+  assert.match(detail?.description ?? "", /97\.000 km/);
+  assert.deepEqual(detail?.features, ["Ar condicionado", "Air bag"]);
 });
 
 test("páginas são roteadas para o parser da fonte", () => {
@@ -299,10 +341,17 @@ test("detalhes são roteados sem virar novas ofertas", () => {
       url: "https://www.mobiauto.com.br/comprar/carros/brasil/chevrolet/onix/2019/1-0-lt-spe-4/detalhes/33779083",
       content: mobiautoDetailHtml,
     },
+    {
+      type: "detail" as const,
+      source: "napista.com.br" as const,
+      url: "https://napista.com.br/anuncios/d5446f8e-3138-44d9-953e-a5a9169db291",
+      content: napistaDetailHtml,
+    },
   ];
   assert.equal(parseCollectedPages(pages).ads.length, 0);
   const details = parseDetailPages(pages);
-  assert.equal(details.length, 2);
+  assert.equal(details.length, 3);
   assert.equal(details[0].detail.seller, "M2 Autos");
   assert.equal(details[1].detail.year, 2019);
+  assert.equal(details[2].detail.photoCount, 2);
 });
