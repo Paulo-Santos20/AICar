@@ -42,12 +42,28 @@ export function isAggregator(text: string) {
 }
 
 /** Anúncio tem que ser da mesma família, ano (±1), motor e câmbio da versão pedida. */
-export function offerMatchesCar(car: { model: string; year: number }, text: string) {
+export function offerMatchesCar(
+  car: { model: string; year: number },
+  text: string,
+  title = "",
+) {
   const hay = text.toLowerCase();
+  const headline = title.toLowerCase();
   const model = car.model.toLowerCase();
   if (!hay.includes(model.split(" ")[0])) return false;
   const wantsAuto = /\baut\b|\bcvt\b/.test(model);
   const wantsManual = /\bmec\b|\bmanual\b/.test(model);
+  // O texto do resultado mistura vários anúncios da loja; o título é o anúncio.
+  if (headline) {
+    if (wantsAuto && /\bmec\b|\bmanual\b/.test(headline) && !/\baut\b|\bcvt\b/.test(headline)) {
+      return false;
+    }
+    if (wantsManual && /\baut\b|\bcvt\b/.test(headline) && !/\bmec\b|\bmanual\b/.test(headline)) {
+      return false;
+    }
+    const titleYears = [...headline.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
+    if (titleYears.length && !titleYears.some((y) => Math.abs(y - car.year) <= 1)) return false;
+  }
   if (wantsAuto !== wantsManual) {
     const hasManual = /\bmec\b|\bmanual\b/.test(hay);
     const hasAuto = /\baut\b|\bcvt\b/.test(hay);

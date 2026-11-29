@@ -130,6 +130,23 @@ test("só entra o anúncio da versão pedida; agregador e preço-chamariz fora",
   assert.equal(offerMatchesCar(etios, "Etios X Sedan 1.3 Aut. 2021 usado"), false);
   assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2019 usado"), false);
   assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2022 usado"), true);
+  // O título é o anúncio, não o texto agregado da página da loja.
+  assert.equal(
+    offerMatchesCar(
+      etios,
+      "Etios X Sedan 1.5 Aut. 2021 e Mec. 2020 na loja",
+      "Etios X Sedan 1.5 Mec. 4P Usados e Novos",
+    ),
+    false,
+  );
+  assert.equal(
+    offerMatchesCar(
+      { model: "POLO Comfort. 200 TSI 1.0 Flex 12V Aut.", year: 2022 },
+      "Polo 2022 usado na loja",
+      "Polo Comfort. 200 TSI 1.0 Flex 12V Aut. 2019 Usados e Novos",
+    ),
+    false,
+  );
   assert.equal(
     priceForListing("Etios X Sedan 1.5 Aut. 2021 por R$ 68.900,00 em Recife", etios.model, 70710),
     68900,

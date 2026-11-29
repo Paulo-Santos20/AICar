@@ -89,7 +89,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     for (const group of groups) {
       let picked = 0;
       for (const hit of group.hits) {
-        if (picked >= 4) break; // 4 por condição: nenhuma das três domina a mediana.
+        if (picked >= 3) break; // 3 por condição: nenhum site domina a mediana.
         const url = canonicalUrl(hit.url);
         if (!url || seen.has(url)) continue;
         const host = new URL(url).hostname.replace(/^www\./, "");
@@ -98,12 +98,12 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         if (/tabela-fipe|fipe\./i.test(url)) continue;
         const text = `${hit.title} ${hit.content}`;
         if (isAggregator(`${text} ${hit.url}`)) continue;
-        if (!offerMatchesCar({ model: row.c.model, year: row.c.year }, text)) continue;
+        if (!offerMatchesCar({ model: row.c.model, year: row.c.year }, text, hit.title)) continue;
         const price =
           priceForListing(text, row.c.model, row.a.fipePrice) ??
           priceForListing(hit.raw ?? "", row.c.model, row.a.fipePrice);
         if (!plausiblePrice(price, row.a.fipePrice)) continue;
-        if ((perDomain.get(host) ?? 0) >= 2) continue; // no máximo 2 ofertas por site.
+        if ((perDomain.get(host) ?? 0) >= 1) continue; // no máximo 1 oferta por site.
         seen.add(url);
         picked++;
         perDomain.set(host, (perDomain.get(host) ?? 0) + 1);
