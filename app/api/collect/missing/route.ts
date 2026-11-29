@@ -18,12 +18,15 @@ export async function GET(request: Request) {
     inArray(offers.source, SOURCES),
     sql`${offers.url} is not null`,
     or(
-      isNull(offers.photos),
-      sql`jsonb_array_length(${offers.photos}) = 0`,
-      // Descrição vazia só justifica retry se o detalhe ainda não foi buscado
-      // (a Napista, por exemplo, não publica descrição nenhuma).
+      // Foto e descrição vazias só justificam retry se o detalhe ainda não foi
+      // buscado: anúncio 410 e Napista sem descrição não têm nada a acrescentar.
       and(
-        or(isNull(offers.description), sql`length(btrim(${offers.description})) = 0`),
+        or(
+          isNull(offers.photos),
+          sql`jsonb_array_length(${offers.photos}) = 0`,
+          isNull(offers.description),
+          sql`length(btrim(${offers.description})) = 0`,
+        ),
         sql`${offers.details}->>'detailAt' is null`,
       ),
       isNull(offers.details),
