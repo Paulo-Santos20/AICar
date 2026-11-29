@@ -1,8 +1,11 @@
-import { dateTimeBR } from "@/lib/format";
+import { eq } from "drizzle-orm";
+import { db } from "@/lib/db";
 import { parseWeights, toCsv } from "@/lib/export";
+import { dateTimeBR } from "@/lib/format";
 import { cleanDetails, isDeal } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
-import { CRITERIA, composite } from "@/lib/ranking";
+import { CRITERIA, cleanWeights, composite } from "@/lib/ranking";
+import { rankingState } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -126,7 +129,16 @@ function carRow(pos: number, row: Row, weights: Record<string, number>) {
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const scope = url.searchParams.get("scope") ?? "ranking";
-  const weights = parseWeights(url.searchParams.get("w"));
+  // Sem `w`, o CSV segue os mesmos pesos salvos do pátio — não os padrões de fábrica.
+  const rawWeights = url.searchParams.get("w");
+  const [saved] = rawWeights
+    ? []
+    : await db()
+        .select({ weights: rankingState.weights })
+        .from(rankingState)
+        .where(eq(rankingState.id, 1))
+        .limit(1);
+  const weights = rawWeights ? parseWeights(rawWeights) : cleanWeights(saved?.weights ?? undefined);
 
   let rows: Row[] = [];
   let filename = "carai.csv";

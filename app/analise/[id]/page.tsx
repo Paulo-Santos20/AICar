@@ -43,7 +43,7 @@ export default async function AnalysisPage({
     consumoFilledAt?: string;
     desempenhoFilledAt?: string;
   };
-  const details = cleanDetails(meta.details);
+  const details = cleanDetails(meta.details, { model: car.model, year: car.year });
   const consumo = consumoLabel(details);
   const desempenho = desempenhoLabel(details);
   const chat = await loadChatHistory(chatKey("analise", [analysis.id]), "analise");
@@ -273,7 +273,9 @@ export default async function AnalysisPage({
                         {criterion.id === "desempenho" && desempenho && (
                           <span className="mr-2 font-display text-base">{desempenho}</span>
                         )}
-                        {detail?.rationale || "sem justificativa registrada"}
+                        {criterion.id === "consumo" && details?.consumo?.cidade != null
+                          ? "âncora 5 em 10–12 km/l, 10 em 16+ · calculado"
+                          : detail?.rationale || "sem justificativa registrada"}
                       </>
                     )}
                   </p>
