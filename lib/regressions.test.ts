@@ -576,6 +576,11 @@ test("página de listagem não é confundida com anúncio", () => {
   assert.equal(isListingPage("https://www.webmotors.com.br/comprar/toyota/etios/2020/82714514"), false);
   assert.equal(isListingPage("https://www.webmotors.com.br/carros/estoque/toyota/etios"), true);
   assert.equal(isListingPage("https://lista.mercadolivre.com.br/toyota-yaris-2020"), true);
+  assert.equal(isListingPage("https://www.usadosbr.com/carros/pe/chevrolet/onix?pagina=1"), true);
+  assert.equal(
+    isListingPage("https://www.usadosbr.com/carros-e-utilitarios/chevrolet/onix/1-0-lt/2021-azul-recife-pernambuco-164"),
+    false,
+  );
 });
 
 test("oferta muito boa fica entre 80% e 90% da FIPE", () => {

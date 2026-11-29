@@ -27,6 +27,9 @@ function searchUrls(car) {
     napista: [year - 1, year, year + 1].map(
       (y) => `https://napista.com.br/busca/${brand}/${model}/${y}`,
     ),
+    usadosbr: [1, 2].map(
+      (pagina) => `https://www.usadosbr.com/carros/pe/${brand}/${model}?pagina=${pagina}`,
+    ),
   };
 }
 
@@ -35,5 +38,6 @@ function sourceOf(url) {
   if (host.endsWith("olx.com.br")) return "olx.com.br";
   if (host.endsWith("webmotors.com.br")) return "webmotors.com.br";
   if (host.endsWith("mobiauto.com.br")) return "mobiauto.com.br";
+  if (host.endsWith("usadosbr.com")) return "usadosbr.com";
   return "napista.com.br";
 }

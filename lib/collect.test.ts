@@ -10,6 +10,8 @@ import {
   parseWebmotorsDetail,
   parseMobiautoNext,
   parseOlxDetail,
+  parseUsadosbrDetail,
+  parseUsadosbrNext,
   parseWebmotorsApi,
 } from "./collectParsers.ts";
 import { parseOlxCards } from "./scrape.ts";
@@ -129,6 +131,72 @@ const napistaDetailHtml = `<html><script id="__NEXT_DATA__" type="application/js
             { url: "https://storage.napista.com.br/2.jpg", order: 1 },
             { url: "https://storage.napista.com.br/1.jpg", order: 0 },
           ],
+        },
+      },
+    },
+  },
+})}</script></html>`;
+
+const usadosbrHtml = `<html>
+<a href="/carros-e-utilitarios/chevrolet/onix/1-0-lt/2021-azul-recife-pernambuco-164"></a>
+<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+  props: {
+    pageProps: {
+      dehydratedState: {
+        queries: [
+          {
+            queryKey: ["veiculos", "carros", { estado: "pe", marca: "chevrolet", modelo: "onix" }],
+            state: {
+              status: "success",
+              data: {
+                vehicles: {
+                  total: 1,
+                  data: [
+                    {
+                      id: 164,
+                      slug: "2021-azul-recife-pernambuco-164",
+                      version: {
+                        name: "1.0 LT",
+                        model: { name: "Onix", brand: { name: "Chevrolet", slug: "chevrolet" } },
+                      },
+                      yearMod: 2021,
+                      value: 67990,
+                      km: 48278,
+                      zero: 0,
+                      fuel: { name: "Flex" },
+                      shifter: { name: "Manual" },
+                      image: { name: "/media/gallery/2021/onix.webp" },
+                      advertiser: {
+                        name: "Loja Recife",
+                        city: { name: "Recife", state: { abbrev: "PE" } },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  },
+})}</script></html>`;
+
+const usadosbrDetailHtml = `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+  props: {
+    pageProps: {
+      details: {
+        vehicle: {
+          value: 67990,
+          comments: "Onix 1.0 LT<br>2021<br>48.278 km<br>Revisado, IPVA pago.",
+          yearMod: 2021,
+          version: { name: "1.0 LT", model: { name: "Onix", brand: { name: "Chevrolet" } } },
+          images: [{ name: "/media/gallery/1.webp" }, { name: "/media/gallery/2.webp" }],
+          optionals: [{ name: "Ar condicionado" }, { name: "Air bag" }],
+          advertiser: { name: "Loja Recife", city: { name: "Recife", state: { abbrev: "PE" } } },
+          color: { name: "Azul" },
+          fuel: { name: "Flex" },
+          shifter: { name: "Manual" },
         },
       },
     },
@@ -319,6 +387,33 @@ test("Napista: detalhe traz descrição, galeria ordenada e equipamentos", () =>
   assert.deepEqual(detail?.features, ["Ar condicionado", "Air bag"]);
 });
 
+test("UsadosBR: busca traz anúncio de PE com preço, km e link do detalhe", () => {
+  const [ad] = parseUsadosbrNext(usadosbrHtml);
+  assert.equal(ad.price, 67990);
+  assert.equal(ad.mileageKm, 48278);
+  assert.equal(ad.year, 2021);
+  assert.equal(ad.source, "usadosbr.com");
+  assert.equal(ad.state, "PE");
+  assert.equal(ad.city, "Recife");
+  assert.equal(ad.gearbox, "Manual");
+  assert.match(
+    ad.url,
+    /\/carros-e-utilitarios\/chevrolet\/onix\/1-0-lt\/2021-azul-recife-pernambuco-164$/,
+  );
+  assert.equal(ad.photos?.[0], "https://images.usadosbr.com/media/gallery/2021/onix.webp");
+});
+
+test("UsadosBR: detalhe traz descrição integral, galeria e opcionais", () => {
+  const detail = parseUsadosbrDetail(usadosbrDetailHtml);
+  assert.equal(detail?.year, 2021);
+  assert.equal(detail?.seller, "Loja Recife");
+  assert.equal(detail?.state, "PE");
+  assert.match(detail?.description ?? "", /IPVA pago/);
+  assert.equal(detail?.photos?.length, 2);
+  assert.equal(detail?.photoCount, 2);
+  assert.deepEqual(detail?.features, ["Ar condicionado", "Air bag"]);
+});
+
 test("lote dead aceita 404/410 e outra região", () => {
   const parsed = ingestSchema.parse({
     analysisId: 1,
@@ -349,9 +444,18 @@ test("páginas são roteadas para o parser da fonte", () => {
   const result = parseCollectedPages([
     { source: "webmotors.com.br", url: "https://www.webmotors.com.br/", content: webmotors },
     { source: "mobiauto.com.br", url: "https://www.mobiauto.com.br/", content: mobiautoHtml },
+    {
+      source: "usadosbr.com",
+      url: "https://www.usadosbr.com/carros/pe/chevrolet/onix",
+      content: usadosbrHtml,
+    },
   ]);
-  assert.deepEqual(result.sources, ["webmotors.com.br", "mobiauto.com.br"]);
-  assert.deepEqual(result.ads.map((ad) => ad.source), ["webmotors.com.br", "mobiauto.com.br"]);
+  assert.deepEqual(result.sources, ["webmotors.com.br", "mobiauto.com.br", "usadosbr.com"]);
+  assert.deepEqual(result.ads.map((ad) => ad.source), [
+    "webmotors.com.br",
+    "mobiauto.com.br",
+    "usadosbr.com",
+  ]);
 });
 
 test("detalhes são roteados sem virar novas ofertas", () => {
@@ -374,11 +478,18 @@ test("detalhes são roteados sem virar novas ofertas", () => {
       url: "https://napista.com.br/anuncios/d5446f8e-3138-44d9-953e-a5a9169db291",
       content: napistaDetailHtml,
     },
+    {
+      type: "detail" as const,
+      source: "usadosbr.com" as const,
+      url: "https://www.usadosbr.com/carros-e-utilitarios/chevrolet/onix/1-0-lt/2021-azul-recife-pernambuco-164",
+      content: usadosbrDetailHtml,
+    },
   ];
   assert.equal(parseCollectedPages(pages).ads.length, 0);
   const details = parseDetailPages(pages);
-  assert.equal(details.length, 3);
+  assert.equal(details.length, 4);
   assert.equal(details[0].detail.seller, "M2 Autos");
   assert.equal(details[1].detail.year, 2019);
   assert.equal(details[2].detail.photoCount, 2);
+  assert.equal(details[3].detail.photoCount, 2);
 });

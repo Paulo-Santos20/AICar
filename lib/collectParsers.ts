@@ -8,7 +8,13 @@ export const ingestSchema = z.object({
   pages: z
     .array(
       z.object({
-        source: z.enum(["olx.com.br", "webmotors.com.br", "mobiauto.com.br", "napista.com.br"]),
+        source: z.enum([
+          "olx.com.br",
+          "webmotors.com.br",
+          "mobiauto.com.br",
+          "napista.com.br",
+          "usadosbr.com",
+        ]),
         url: z.string().url().max(2000),
         content: z.string().max(8_000_000),
         // Busca troca ofertas; detalhe enriquece; dead apaga anúncio fora do ar/de outra região.
@@ -156,6 +162,85 @@ function nextData(html: string): Obj | null {
   } catch {
     return null;
   }
+}
+
+const USADOSBR_PHOTO_BASE = "https://images.usadosbr.com";
+
+function usadosbrPhotos(values: unknown): string[] {
+  const photos = (Array.isArray(values) ? values : [])
+    .map((item) => text(asObj(item)?.name ?? item))
+    .filter(Boolean)
+    .map((name) => (name.startsWith("http") ? name : `${USADOSBR_PHOTO_BASE}${name}`));
+  return [...new Set(photos)].slice(0, MAX_PHOTOS);
+}
+
+function usadosbrHrefs(content: string) {
+  const map = new Map<string, string>();
+  for (const match of content.matchAll(/href="([^"]*\/carros-e-utilitarios\/[^"]+)"/g)) {
+    const href = match[1].replace(/&amp;/g, "&");
+    const key = href.split("/").filter(Boolean).pop();
+    if (key) map.set(key, new URL(href, "https://www.usadosbr.com").toString());
+  }
+  return map;
+}
+
+/** __NEXT_DATA__ da busca da UsadosBR: typeof/ano/km e revenda com cidade/UF. */
+export function parseUsadosbrNext(content: string): ScrapedAd[] {
+  const queries = asObj(
+    asObj(
+      asObj(asObj(nextData(content)?.props)?.pageProps)?.dehydratedState,
+    ),
+  )?.queries;
+  const query = (Array.isArray(queries) ? queries : [])
+    .map((item) => asObj(item))
+    .find((item) => Array.isArray(item?.queryKey) && item.queryKey[0] === "veiculos");
+  const vehicles = asObj(asObj(asObj(query?.state)?.data)?.vehicles);
+  const results = Array.isArray(vehicles?.data) ? (vehicles.data as Obj[]) : [];
+  if (!results.length) return [];
+
+  const hrefs = usadosbrHrefs(content);
+  const out: ScrapedAd[] = [];
+  for (const item of results) {
+    const version = asObj(item.version) ?? {};
+    const model = asObj(version.model) ?? {};
+    const brand = text(asObj(model.brand)?.name);
+    const modelName = text(model.name);
+    const year = num(item.yearMod);
+    const price = num(item.value);
+    const adSlug = text(item.slug);
+    if (!price || !modelName || !adSlug) continue;
+
+    const title = `${[brand, modelName, text(version.name)].filter(Boolean).join(" ")} ${year ?? ""}`.trim();
+    const km = num(item.km);
+    const city = asObj(asObj(item.advertiser)?.city) ?? {};
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url:
+        hrefs.get(adSlug) ??
+        [
+          "https://www.usadosbr.com/carros-e-utilitarios",
+          slug(brand),
+          slug(modelName),
+          slug(text(version.name)),
+          adSlug,
+        ].join("/"),
+      source: "usadosbr.com",
+      mileageKm: km ? Math.round(km) : null,
+      condition: priceCondition(title, item.zero ? "novo" : "usado", km ? Math.round(km) : null),
+      auction: isAuction(title),
+      promotion: isPromotion(title),
+      year: year ?? null,
+      photos: usadosbrPhotos([item.image]),
+      version: text(version.name) || undefined,
+      city: text(city.name) || undefined,
+      state: text(asObj(city.state)?.abbrev) || undefined,
+      fuel: text(asObj(item.fuel)?.name) || undefined,
+      gearbox: text(asObj(item.shifter)?.name) || undefined,
+      seller: text(asObj(item.advertiser)?.name) || undefined,
+    });
+  }
+  return out;
 }
 
 /** Resposta de /api/search/car capturada dentro da página do Webmotors. */
@@ -541,6 +626,37 @@ export function parseNapistaDetail(content: string): OfferDetail | null {
   return detail;
 }
 
+/** Detalhe da UsadosBR: página do anúncio com galeria e texto do vendedor no __NEXT_DATA__. */
+export function parseUsadosbrDetail(content: string): OfferDetail | null {
+  const details = asObj(asObj(asObj(nextData(content)?.props)?.pageProps)?.details);
+  const vehicle = asObj(details?.vehicle);
+  if (!vehicle || !num(vehicle.value)) return null;
+
+  const version = asObj(vehicle.version) ?? {};
+  const advertiser = asObj(vehicle.advertiser) ?? {};
+  const city = asObj(advertiser.city) ?? {};
+  const photos = usadosbrPhotos(vehicle.images);
+  const features = (Array.isArray(vehicle.optionals) ? vehicle.optionals : [])
+    .map((item) => text(asObj(item)?.name ?? item))
+    .filter(Boolean);
+  const detail: OfferDetail = {
+    description: cleanText(vehicle.comments),
+    photos,
+    photoCount: Array.isArray(vehicle.images) ? vehicle.images.length : photos.length,
+    version: text(version.name) || undefined,
+    city: text(city.name) || undefined,
+    state: text(asObj(city.state)?.abbrev) || undefined,
+    color: text(asObj(vehicle.color)?.name) || undefined,
+    fuel: text(asObj(vehicle.fuel)?.name) || undefined,
+    gearbox: text(asObj(vehicle.shifter)?.name) || undefined,
+    seller: text(advertiser.name) || undefined,
+    features: features.length ? features.slice(0, 40) : undefined,
+  };
+  const year = num(vehicle.yearMod) ?? num(vehicle.yearMan);
+  if (year) detail.year = year;
+  return detail;
+}
+
 export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]) {
   const ads: ScrapedAd[] = [];
   for (const page of pages) {
@@ -550,7 +666,8 @@ export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]
     else if (page.source === "mobiauto.com.br") {
       const next = parseMobiautoNext(page.content);
       ads.push(...(next.length ? next : parseMobiautoCards(page.content)));
-    } else ads.push(...parseNapistaItems(page.content));
+    } else if (page.source === "usadosbr.com") ads.push(...parseUsadosbrNext(page.content));
+    else ads.push(...parseNapistaItems(page.content));
   }
   return { ads, sources: [...new Set(pages.filter((p) => p.type !== "detail").map((p) => p.source))] };
 }
@@ -566,7 +683,9 @@ export function parseDetailPages(pages: z.infer<typeof ingestSchema>["pages"]) {
           ? parseMobiautoDetail(page.content)
           : page.source === "webmotors.com.br"
             ? parseWebmotorsDetail(page.content)
-            : parseNapistaDetail(page.content);
+            : page.source === "usadosbr.com"
+              ? parseUsadosbrDetail(page.content)
+              : parseNapistaDetail(page.content);
     if (detail && Object.values(detail).some(Boolean)) {
       out.push({ url: page.url, source: page.source, detail });
     }

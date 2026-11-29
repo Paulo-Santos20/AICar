@@ -206,6 +206,7 @@ export function isListingPage(value: string | null): boolean {
     return host.startsWith("lista.") || !/MLB-?\d{6,}/i.test(path);
   }
   if (host.endsWith("mobiauto.com.br")) return path.includes("/catalogo/");
+  if (host.endsWith("usadosbr.com")) return !path.startsWith("/carros-e-utilitarios/");
   return false;
 }
 
