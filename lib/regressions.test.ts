@@ -410,6 +410,8 @@ test("refresh do ranking exige rationale por critério e rubrica no prompt", () 
   assert.ok(item.required.includes("rationale"));
   const prompt = rankingPrompt({});
   assert.match(prompt, /uma casa decimal/i);
+  assert.match(prompt, /Julgue livremente de 0 a 10 o equilíbrio/);
+  assert.doesNotMatch(prompt, /claramente urbano/);
   assert.match(prompt, /vende em <15 dias sem deságio/);
   assert.match(prompt, /ofertas\.total/);
   assert.match(prompt, /desempenhoFonte/);

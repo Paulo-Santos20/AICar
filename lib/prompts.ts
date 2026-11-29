@@ -68,7 +68,7 @@ FORMATO EXATO (nada além do JSON):
   "summary": "2 frases sobre o custo-benefício deste carro"
 }
 
-CRITÉRIOS (todos os 8, rubrica absoluta):
+CRITÉRIOS (todos os 8, julgamento 0–10 com base nas fontes):
 ${anchors()}
 
 CUSTOS E USO:
@@ -212,7 +212,7 @@ export function rankingPrompt(payload: unknown) {
 DADOS:
 ${JSON.stringify(payload).slice(0, 12000)}
 
-RUBRICA (âncora absoluta de cada critério):
+RUBRICA (julgamento 0–10 de cada critério com base nas fontes):
 ${anchors()}
 
 REGRAS:

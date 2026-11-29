@@ -82,7 +82,8 @@ export const CRITERIA: Criterion[] = [
     label: "Urbano / estrada",
     group: "complementar",
     weight: 0,
-    anchors: "10 = bom nos dois · 5 = claramente urbano · 0 = só estrada.",
+    anchors:
+      "Julgue livremente de 0 a 10 o equilíbrio entre uso urbano e estrada com base nas fontes (consumo cidade/estrada, torque e câmbio, espaço e observações repetidas). Sem nota pré-definida: cite a evidência na justificativa.",
   },
 ];
 
