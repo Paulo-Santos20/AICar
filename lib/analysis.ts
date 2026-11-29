@@ -3,7 +3,9 @@ import { z } from "zod";
 import { db } from "./db";
 import { price as fipePrice, resolveCar } from "./fipe";
 import { extractJson, gemini, groq, KeyError } from "./llm";
-import { canonicalUrl, cleanDetails, searchYear } from "./pure";
+import { APPROVED_SOURCES } from "./collect";
+import { canonicalUrl, cleanDetails, isPernambuco, searchYear, stateFromUrl } from "./pure";
+import { isListingPage } from "./scrape";
 import { webSearch, type SearchHit } from "./search";
 import { reviewPrompt, researchPrompt, type CarInput } from "./prompts";
 import { clamp, cleanWeights, median } from "./ranking";
@@ -364,6 +366,18 @@ export async function runAnalysis(
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
+      })
+      // Só anúncio verificável de fonte aprovada: busca, FIPE e outro estado não entram.
+      .filter((o) => {
+        if (!o.url) return true;
+        try {
+          const host = new URL(o.url).hostname.replace(/^www\./, "");
+          if (!APPROVED_SOURCES.some((s) => host === s || host.endsWith(`.${s}`))) return false;
+          const state = stateFromUrl(o.url);
+          return !isListingPage(o.url) && (!state || isPernambuco(state));
+        } catch {
+          return false;
+        }
       })
       .slice(0, 12);
 

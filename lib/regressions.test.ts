@@ -563,6 +563,14 @@ test("cleanAds descarta estado conhecido de fora de Pernambuco", () => {
   assert.equal(cleanAds([{ ...ad, state: "Pernambuco (PE)" }], car, null).length, 1);
   assert.equal(cleanAds([{ ...ad, state: "SP" }], car, null).length, 0);
   assert.equal(cleanAds([ad], car, null).length, 1);
+  assert.equal(
+    cleanAds([{ ...ad, url: "https://www.chavesnamao.com.br/carro/rj-rio-de-janeiro/toyota-yaris/id-7762949" }], car, null).length,
+    0,
+  );
+  assert.equal(
+    cleanAds([{ ...ad, url: "https://www.olx.com.br/autos-e-pecas/carros/estado-pe/toyota-yaris-xl-1532241557" }], car, null).length,
+    1,
+  );
 });
 
 test("página de listagem não é confundida com anúncio", () => {
@@ -581,6 +589,11 @@ test("página de listagem não é confundida com anúncio", () => {
     isListingPage("https://www.usadosbr.com/carros-e-utilitarios/chevrolet/onix/1-0-lt/2021-azul-recife-pernambuco-164"),
     false,
   );
+  assert.equal(isListingPage("https://www.chavesnamao.com.br/carro/rj-rio-de-janeiro/volkswagen-t-cross/id-7762949"), false);
+  assert.equal(isListingPage("https://www.comprecar.com.br/honda-fit"), true);
+  assert.equal(isListingPage("https://www.comprecar.com.br/carros-usados/jundiai/polo-2327361"), false);
+  assert.equal(isListingPage("https://carros.trovit.com.br/renegade-diesel-sao-paulo"), true);
+  assert.equal(isListingPage("https://tabelacarros.com/modelo/carros/gm/onix/2020"), true);
 });
 
 test("oferta muito boa fica entre 80% e 90% da FIPE", () => {

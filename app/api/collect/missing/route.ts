@@ -1,11 +1,9 @@
 import { and, desc, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { collectorAuthorized } from "@/lib/collect";
+import { collectorAuthorized, DETAIL_SOURCES } from "@/lib/collect";
 import { db } from "@/lib/db";
 import { offers } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
-
-const SOURCES = ["olx.com.br", "webmotors.com.br", "mobiauto.com.br", "napista.com.br"];
 
 /** Fila de anúncios com foto/descrição incompletas, para a extensão buscar em segundo plano. */
 export async function GET(request: Request) {
@@ -15,7 +13,7 @@ export async function GET(request: Request) {
 
   const where = and(
     ne(offers.kind, "fipe"),
-    inArray(offers.source, SOURCES),
+    inArray(offers.source, DETAIL_SOURCES),
     sql`${offers.url} is not null`,
     or(
       // Foto e descrição vazias só justificam retry se o detalhe ainda não foi

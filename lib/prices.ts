@@ -139,9 +139,8 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
       else errors.push(result.reason);
     }
 
-    // Com anúncios reais suficientes, página de listagem não entra na mediana.
-    const real = cleanAds(candidates, car, fipe).filter((c) => !isListingPage(c.url));
-    const usable = real.length >= 2 ? real : cleanAds(candidates, car, fipe);
+    // Página de busca nunca é anúncio: sem anúncio real, a mediana cai para a FIPE.
+    const usable = cleanAds(candidates, car, fipe).filter((c) => !isListingPage(c.url));
 
     const seen = new Set<string>();
     const perSource = new Map<string, number>();

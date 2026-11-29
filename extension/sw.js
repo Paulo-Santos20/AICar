@@ -5,10 +5,10 @@ const SWEEP_ALARM = "carai-fotos";
 const BATCH = 4;
 const LOCK_MS = 15 * 60 * 1000;
 const SOURCE_COOLDOWN_MS = 30 * 60 * 1000;
-const DETAIL_LIMIT = 16;
+const DETAIL_LIMIT = 24;
 const BACKFILL_BATCHES = 1;
-const GROUPS_PER_TICK = 2;
-const MAX_STALLED = 3;
+const GROUPS_PER_TICK = 4;
+const MAX_STALLED = 5;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -141,14 +141,18 @@ async function backfillPhotos(base, headers) {
       const dead = [];
       for (const { url, source } of group.urls || []) {
         try {
-          const content = await fetchText(detailTarget(url, source), 1);
+          const content = await fetchText(
+            detailTarget(url, source),
+            1,
+            source === "webmotors.com.br" ? { accept: "application/json" } : {},
+          );
           pages.push({ type: "detail", source, url, content });
         } catch (error) {
           if (error.status === 404 || error.status === 410) {
             dead.push(deadPage(url, source, error.status, "fora do ar"));
           }
         }
-        await delay(300);
+        await delay(150);
       }
       const dropped = await reportDead(base, headers, group.analysisId, dead);
       removed += dropped;

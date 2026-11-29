@@ -232,6 +232,24 @@ export function isPromotion(text: string) {
   );
 }
 
+/** UF visível na URL de sites que incluem o estado no caminho do anúncio. */
+export function stateFromUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const u = new URL(value);
+    const host = u.hostname.replace(/^www\./, "");
+    if (host.endsWith("chavesnamao.com.br")) {
+      return u.pathname.match(/\/carro\/([a-z]{2})-/i)?.[1]?.toUpperCase() ?? null;
+    }
+    if (host.endsWith("olx.com.br")) {
+      return u.pathname.match(/\/estado-([a-z]{2})(?:\/|$)/i)?.[1]?.toUpperCase() ?? null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Estado conhecido e diferente de PE fora da mediana; desconhecido fica. */
 export function isPernambuco(value: string | null | undefined) {
   const state = String(value ?? "")

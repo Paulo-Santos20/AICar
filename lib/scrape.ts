@@ -12,6 +12,7 @@ import {
   isPernambuco,
   plausiblePrice,
   priceCondition,
+  stateFromUrl,
   type CarCondition,
 } from "./pure.ts";
 
@@ -205,6 +206,10 @@ export function isListingPage(value: string | null): boolean {
   if (host.endsWith("mercadolivre.com.br")) {
     return host.startsWith("lista.") || !/MLB-?\d{6,}/i.test(path);
   }
+  if (host.endsWith("chavesnamao.com.br")) return !/^\/carro\/[^/]+\/.*\/id-\d+\/?$/.test(path);
+  if (host.endsWith("comprecar.com.br")) return !/^\/carros-usados\/[^/]+\/[^/]+-\d+\/?$/.test(path);
+  if (host.endsWith("trovit.com.br")) return true;
+  if (host.endsWith("pegarex.com.br") || host.endsWith("tabelafipebrasil.com") || host.endsWith("tabelacarros.com")) return true;
   if (host.endsWith("mobiauto.com.br")) return path.includes("/catalogo/");
   if (host.endsWith("usadosbr.com")) return !path.startsWith("/carros-e-utilitarios/");
   if (host.endsWith("servishopping.com.br")) return !/\/carros\/[^/]+\/[^/]+\/\d{4}\/\d+\/?$/.test(path);
@@ -234,7 +239,9 @@ export function cleanAds(
     const url = canonicalUrl(ad.url);
     if (!url || seen.has(url)) continue;
     if (!plausiblePrice(ad.price, fipe)) continue;
+    const urlState = stateFromUrl(url);
     if (ad.state && !isPernambuco(ad.state)) continue;
+    if (urlState && !isPernambuco(urlState)) continue;
     if (ad.year != null && Math.abs(ad.year - car.year) > 1) continue;
     if (!offerMatchesCar({ model: car.model, year: car.year }, ad.title, ad.title)) continue;
     seen.add(url);

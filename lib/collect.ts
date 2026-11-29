@@ -38,7 +38,7 @@ const MAX_PER_SOURCE: Record<string, number> = {
   "pernambucoautos.com.br": 4,
 };
 
-const DETAIL_SOURCES = [
+export const DETAIL_SOURCES = [
   "olx.com.br",
   "mobiauto.com.br",
   "webmotors.com.br",
@@ -52,6 +52,9 @@ const DETAIL_SOURCES = [
   "pbautomoveis.com.br",
   "pernambucoautos.com.br",
 ];
+
+/** Fontes que a extensão varre: nada de Chaves na Mão, Comprecar ou tabelas. */
+export const APPROVED_SOURCES = [...DETAIL_SOURCES, "servishopping.com.br"];
 
 /**
  * Troca só as ofertas grounding das fontes que a extensão visitou. Manuais,
@@ -159,18 +162,18 @@ export async function applyCollectedPages(
 
   // A extensão busca detalhes só dos anúncios recém-salvos (sem abrir abas).
   const detailCaps: Record<string, number> = {
-    "olx.com.br": 3,
-    "mobiauto.com.br": 2,
-    "webmotors.com.br": 1,
-    "napista.com.br": 4,
-    "usadosbr.com": 2,
-    "lugardecomprarcarro.com.br": 1,
-    "autoparvi.com.br": 1,
-    "carrosloja.com.br": 1,
-    "seucarrope.com": 1,
-    "fdveiculos.com.br": 1,
-    "pbautomoveis.com.br": 1,
-    "pernambucoautos.com.br": 1,
+    "olx.com.br": 6,
+    "mobiauto.com.br": 3,
+    "webmotors.com.br": 2,
+    "napista.com.br": 6,
+    "usadosbr.com": 4,
+    "lugardecomprarcarro.com.br": 2,
+    "autoparvi.com.br": 2,
+    "carrosloja.com.br": 2,
+    "seucarrope.com": 2,
+    "fdveiculos.com.br": 2,
+    "pbautomoveis.com.br": 2,
+    "pernambucoautos.com.br": 2,
   };
   const detailUrls: string[] = [];
   for (const offer of fresh) {
@@ -179,7 +182,7 @@ export async function applyCollectedPages(
     if ((detailCaps[source] ?? 0) <= 0) continue;
     detailCaps[source]--;
     detailUrls.push(offer.url);
-    if (detailUrls.length >= 16) break;
+    if (detailUrls.length >= 24) break;
   }
 
   return {
