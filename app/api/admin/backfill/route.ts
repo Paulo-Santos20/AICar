@@ -91,7 +91,8 @@ async function backfill(request: Request) {
         DETAILS_SCHEMA,
         2000,
       );
-      const found = cleanDetails(extractJson(g.text)) ?? {};
+      const found =
+        cleanDetails(extractJson(g.text), { model: c.model, year: c.year }) ?? {};
       const previous = ((a.meta as { details?: CarDetails } | null)?.details ?? {}) as CarDetails;
 
       let details: CarDetails;
@@ -110,7 +111,7 @@ async function backfill(request: Request) {
                   estrada: found.consumo?.estrada ?? previous.consumo?.estrada ?? null,
                   fonte: found.consumo?.fonte ?? previous.consumo?.fonte ?? null,
                 },
-          }) ?? previous;
+          }, { model: c.model, year: c.year }) ?? previous;
       } else if (mode === "desempenho") {
         details =
           cleanDetails({
@@ -135,7 +136,7 @@ async function backfill(request: Request) {
                   peso: found.desempenho?.peso ?? previous.desempenho?.peso ?? null,
                   fonte: found.desempenho?.fonte ?? previous.desempenho?.fonte ?? null,
                 },
-          }) ?? previous;
+          }, { model: c.model, year: c.year }) ?? previous;
       } else if (mode === "costs") {
         // Sem fonte, IPVA é PE 2,4% da FIPE — número determinístico, não chute da IA.
         const ipva =
@@ -159,7 +160,7 @@ async function backfill(request: Request) {
               nota: previous.manutencao?.nota ?? found.manutencao?.nota ?? null,
             },
             observacoes: found.observacoes ?? previous.observacoes,
-          }) ?? previous;
+          }, { model: c.model, year: c.year }) ?? previous;
       } else {
         details = found;
       }
