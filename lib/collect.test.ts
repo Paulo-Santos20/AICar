@@ -118,6 +118,74 @@ const olxDetailHtml = `<html><script type="application/ld+json">${JSON.stringify
   },
 })}</script></html>`;
 
+const longDescription = `${"Descrição completa do vendedor. ".repeat(180)}<br>FIM DA DESCRIÇÃO`;
+const badges = (items: string[]) =>
+  items
+    .map(
+      (item) =>
+        `<div class="advc-optional-subsection__item"><div class="olx-core-badge"><span>${item}</span></div></div>`,
+    )
+    .join("");
+
+const olxFullDetailHtml = `<html>
+<script type="application/ld+json">${JSON.stringify({
+  "@type": "Person",
+  name: "zeusmultimarcasadm",
+  makesOffer: {
+    itemOffered: {
+      "@type": "Car",
+      description: longDescription,
+      image: Array.from({ length: 18 }, (_, i) => ({
+        contentUrl: `https://img.olx.com.br/images/50/${i}.jpg`,
+      })),
+      modelDate: "2021",
+    },
+  },
+})}</script>
+<script>window.dataLayer = ${JSON.stringify([
+  {
+    page: {
+      detail: {
+        adDetail: {
+          sellerName: "zeusmultimarcasadm",
+          version: "Hatch 1.0 12V Flex Mec. 4P",
+          municipality: "Recife",
+          state: "PE",
+          carcolor: "Preto",
+          fuel: "Flex",
+          gearbox: "Manual",
+          motorpower: "1.0",
+          car_steering: "Elétrica",
+          doors: "4 portas",
+          end_tag: "4",
+          gnv_kit: "Sim",
+        },
+      },
+    },
+  },
+])};</script>
+<div class="advc-optional-subsection"><span>Opcionais deste veículo</span><div class="advc-optional-subsection__content">${badges([
+  "Air bag",
+  "Ar condicionado",
+  "Alarme",
+  "Computador de bordo",
+  "Conexão USB",
+  "Interface bluetooth",
+  "Sensor de ré",
+  "Som",
+  "Trava elétrica",
+  "Vidro elétrico",
+  "Volante multifuncional",
+])}</div></div>
+<div class="advc-optional-subsection"><span>Diferenciais do vendedor</span><div class="advc-optional-subsection__content">${badges([
+  "Apoio na documentação",
+  "Entrega do veículo",
+  "Higienização do veículo",
+  "Laudo cautelar",
+])}</div></div>
+<div class="advc-adview-section"><span>Informações adicionais</span><div class="olx-core-badge" aria-label="Com manual">Com manual</div><hr class="divider"></div>
+</html>`;
+
 test("Webmotors: preço, km, ano, foto e link do anúncio", () => {
   const [ad] = parseWebmotorsApi(webmotors);
   assert.equal(ad.price, 63990);
@@ -179,6 +247,25 @@ test("OLX: detalhe traz descrição, galeria e vendedor", () => {
   assert.equal(detail?.seller, "M2 Autos");
   assert.match(detail?.description ?? "", /76\.000 km/);
   assert.equal(detail?.photos?.length, 1);
+});
+
+test("OLX: descrição integral, 18 fotos, specs e seções do anúncio", () => {
+  const detail = parseOlxDetail(olxFullDetailHtml);
+  assert.equal(detail?.photos?.length, 18);
+  assert.ok((detail?.description?.length ?? 0) > 4000);
+  assert.match(detail?.description ?? "", /FIM DA DESCRIÇÃO/);
+  assert.equal(detail?.year, 2021);
+  assert.equal(detail?.city, "Recife");
+  assert.equal(detail?.color, "Preto");
+  assert.equal(detail?.gearbox, "Manual");
+  assert.equal(detail?.power, "1.0");
+  assert.equal(detail?.steering, "Elétrica");
+  assert.equal(detail?.doors, "4 portas");
+  assert.equal(detail?.plateEnd, "4");
+  assert.equal(detail?.gnv, "Sim");
+  assert.equal(detail?.features?.length, 11);
+  assert.equal(detail?.sellerHighlights?.length, 4);
+  assert.deepEqual(detail?.additionalInfo, ["Com manual"]);
 });
 
 test("Mobiauto: detalhe traz itens de série e especificações", () => {

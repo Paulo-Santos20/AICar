@@ -67,12 +67,13 @@ os cookies do Chrome, uma vez por hora, 3 carros por vez em rodízio. Ela não t
 chave de API: envia HTML/JSON bruto para `/api/collect/ingest` com um
 `COLLECTOR_TOKEN` próprio. O token fica só no `chrome.storage.local`; veja
 `extension/README.md` para instalar. Tudo corre em segundo plano, sem abrir abas:
-a busca e um detalhe de até 6 anúncios por carro entram no mesmo lote. Os detalhes
-(fotos, descrição, cidade, cor, câmbio e itens de série) alimentam `/consulta`,
-que mostra todos os anúncios salvos por loja com filtros e ordenação. A busca da
-OLX não traz foto no card, então a foto vem do detalhe; a Webmotors lê
-`PhotoPath`/`Media.Photos` da API e a Napista lê `image` do JSON-LD. Anúncios
-antigos sem foto são preenchidos por `/api/collect/missing` a cada ciclo.
+a busca e um detalhe de até 6 anúncios por carro entram no mesmo lote. O detalhe
+da OLX lê descrição integral e galeria do JSON-LD, specs do `dataLayer` e as
+seções de opcionais, diferenciais e informações adicionais do HTML; a Webmotors lê
+`PhotoPath`/`Media.Photos` da API e a Napista lê `image` do JSON-LD. Tudo alimenta
+`/consulta`, que pagina 20 anúncios por vez, filtra no banco e abre a galeria em
+tela cheia. Anúncios antigos sem foto, descrição ou detalhes completos são
+reenriquecidos por `/api/collect/missing` a cada ciclo.
 
 ## Limites conhecidos
 

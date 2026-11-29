@@ -151,7 +151,7 @@ export function parseNapistaItems(html: string): ScrapedAd[] {
           promotion: isPromotion(title),
           year,
           photos: Array.isArray(item.image)
-            ? item.image.filter((p) => p.startsWith("http")).slice(0, 12)
+            ? item.image.filter((p) => p.startsWith("http"))
             : item.image?.startsWith("http")
               ? [item.image]
               : undefined,

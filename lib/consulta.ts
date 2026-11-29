@@ -1,0 +1,180 @@
+/** Consulta paginada dos anúncios salvos — nunca raspa sites. */
+import { and, asc, desc, eq, ne, sql, type SQL } from "drizzle-orm";
+import { db } from "./db";
+import { dateTimeBR } from "./format";
+import { analyses, cars, offers, type OfferDetails } from "./schema";
+
+export const CONSULTA_PAGE_SIZE = 20;
+
+export type ConsultaDetails = OfferDetails;
+
+export type ConsultaRow = {
+  id: number;
+  title: string;
+  price: number | null;
+  url: string | null;
+  source: string | null;
+  kind: string;
+  mileageKm: number | null;
+  auction: boolean;
+  promotion: boolean;
+  capturedLabel: string;
+  photos: string[] | null;
+  description: string | null;
+  year: number | null;
+  details: ConsultaDetails | null;
+  brand: string;
+  model: string;
+  carYear: number;
+  fipePrice: number | null;
+};
+
+export type ConsultaFilters = {
+  car?: string;
+  q?: string;
+  source?: string;
+  year?: string;
+  maxPrice?: string;
+  maxKm?: string;
+  sort?: string;
+};
+
+function positive(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function whereFilters(filters: ConsultaFilters): SQL[] {
+  const conditions: SQL[] = [ne(offers.kind, "fipe")];
+
+  const [brand, model, carYear] = (filters.car ?? "").split("|");
+  if (brand && model) {
+    conditions.push(eq(cars.brand, brand), eq(cars.model, model));
+    const year = positive(carYear);
+    if (year != null) conditions.push(eq(cars.year, year));
+  }
+
+  const q = filters.q?.trim();
+  if (q) {
+    conditions.push(
+      sql`concat_ws(' ', ${offers.title}, ${cars.brand}, ${cars.model}, ${cars.year}, ${offers.description}, ${offers.details}::text) ilike ${`%${q}%`}`,
+    );
+  }
+
+  if (filters.source === "manual") conditions.push(eq(offers.kind, "manual"));
+  else if (filters.source && filters.source !== "todas") {
+    conditions.push(eq(offers.source, filters.source));
+  }
+
+  const year = positive(filters.year);
+  if (year != null) conditions.push(sql`coalesce(${offers.year}, ${cars.year}) = ${year}`);
+
+  const maxPrice = positive(filters.maxPrice);
+  if (maxPrice != null) conditions.push(sql`${offers.price} <= ${maxPrice}`);
+
+  const maxKm = positive(filters.maxKm);
+  if (maxKm != null) conditions.push(sql`${offers.mileageKm} <= ${maxKm}`);
+
+  return conditions;
+}
+
+const selection = {
+  id: offers.id,
+  title: offers.title,
+  price: offers.price,
+  url: offers.url,
+  source: offers.source,
+  kind: offers.kind,
+  mileageKm: offers.mileageKm,
+  auction: offers.auction,
+  promotion: offers.promotion,
+  capturedAt: offers.capturedAt,
+  photos: offers.photos,
+  description: offers.description,
+  year: offers.year,
+  details: offers.details,
+  brand: cars.brand,
+  model: cars.model,
+  carYear: cars.year,
+  fipePrice: analyses.fipePrice,
+};
+
+function orderBy(sort: string | undefined) {
+  if (sort === "menor-preco") return asc(offers.price);
+  if (sort === "maior-preco") return desc(offers.price);
+  if (sort === "menor-km") return asc(offers.mileageKm);
+  return desc(offers.capturedAt);
+}
+
+export async function queryConsulta(
+  filters: ConsultaFilters,
+  offset = 0,
+  limit = CONSULTA_PAGE_SIZE,
+) {
+  const where = and(...whereFilters(filters));
+  const [raw, count] = await Promise.all([
+    db()
+      .select(selection)
+      .from(offers)
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(where)
+      .orderBy(orderBy(filters.sort))
+      .limit(limit)
+      .offset(offset),
+    db()
+      .select({ total: sql<number>`count(*)::int` })
+      .from(offers)
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(where),
+  ]);
+
+  const rows: ConsultaRow[] = raw.map((row) => ({
+    ...row,
+    capturedLabel: dateTimeBR(row.capturedAt),
+  }));
+  return { rows, total: Number(count[0]?.total ?? 0) };
+}
+
+/** Dados imutáveis da página: carros, anos, total salvo e último capturado. */
+export async function consultaMeta() {
+  const [saved, carRows, yearRows] = await Promise.all([
+    db()
+      .select({
+        total: sql<number>`count(*)::int`,
+        latest: sql<Date | string | null>`max(${offers.capturedAt})`,
+      })
+      .from(offers)
+      .where(ne(offers.kind, "fipe")),
+    db()
+      .select({ brand: cars.brand, model: cars.model, year: cars.year })
+      .from(cars)
+      .orderBy(cars.brand, cars.model, cars.year),
+    db()
+      .select({ year: offers.year, carYear: cars.year })
+      .from(offers)
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(ne(offers.kind, "fipe")),
+  ]);
+
+  const seen = new Set<string>();
+  const options = carRows.flatMap((car) => {
+    const key = `${car.brand}|${car.model}|${car.year}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ key, label: `${car.brand} ${car.model} ${car.year}` }];
+  });
+  const years = [
+    ...new Set(yearRows.map((row) => row.year ?? row.carYear).filter((year): year is number => Boolean(year))),
+  ].sort((a, b) => b - a);
+
+  return {
+    saved: Number(saved[0]?.total ?? 0),
+    updatedLabel: dateTimeBR(saved[0]?.latest),
+    cars: options,
+    years,
+  };
+}

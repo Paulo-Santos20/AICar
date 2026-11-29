@@ -30,7 +30,14 @@ export type OfferDetail = {
   fuel?: string;
   gearbox?: string;
   seller?: string;
+  power?: string;
+  steering?: string;
+  doors?: string;
+  plateEnd?: string;
+  gnv?: string;
   features?: string[];
+  sellerHighlights?: string[];
+  additionalInfo?: string[];
 };
 
 type Obj = Record<string, unknown>;
@@ -64,16 +71,23 @@ function cleanText(value: unknown): string | undefined {
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#(?:39|x27);/gi, "'")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
-  return raw ? raw.slice(0, 4000) : undefined;
+  return raw || undefined;
 }
 
+const MAX_PHOTOS = 40;
+
 function httpUrls(values: unknown[]): string[] {
-  return values
-    .map((v) => text(asObj(v)?.contentUrl ?? asObj(v)?.url ?? v))
-    .filter((u) => u.startsWith("http"))
-    .slice(0, 12);
+  return [
+    ...new Set(
+      values
+        .map((v) => text(asObj(v)?.contentUrl ?? asObj(v)?.url ?? v))
+        .filter((u) => u.startsWith("http")),
+    ),
+  ].slice(0, MAX_PHOTOS);
 }
 
 const WM_PHOTO_BASE = "https://image.webmotors.com.br/_fotos/anunciousados/gigante/";
@@ -91,7 +105,7 @@ function wmPhotos(rec: Obj): string[] {
       return `${WM_PHOTO_BASE}${p.replace(/\\/g, "/").replace(/^\/+/, "")}`;
     })
     .filter(Boolean);
-  return [...new Set(urls)].slice(0, 12);
+  return [...new Set(urls)].slice(0, MAX_PHOTOS);
 }
 
 function wmFields(rec: Obj): OfferDetail {
@@ -266,7 +280,7 @@ export function parseMobiautoNext(content: string): ScrapedAd[] {
       auction: isAuction(title),
       promotion: text(ad.priceTag) === "GOOD_PRICE" || isPromotion(title),
       year: year ?? null,
-      photos: photos.length ? photos.slice(0, 12) : undefined,
+      photos: photos.length ? photos.slice(0, MAX_PHOTOS) : undefined,
       version: version || undefined,
       city: text(location.city) || undefined,
       state: text(location.state) || undefined,
@@ -278,23 +292,134 @@ export function parseMobiautoNext(content: string): ScrapedAd[] {
   return out;
 }
 
-/** JSON-LD do anúncio da OLX: descrição, galeria e vendedor no HTML bruto. */
+/** `window.dataLayer` da OLX traz adDetail/adProperties com todos os specs. */
+function olxDataLayer(content: string): Obj | null {
+  for (const match of content.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const script = match[1];
+    if (
+      !script.includes("window.dataLayer") ||
+      (!script.includes("adDetail") && !script.includes("adProperties"))
+    ) {
+      continue;
+    }
+    const start = script.indexOf("[");
+    const end = script.lastIndexOf("]");
+    if (start < 0 || end <= start) continue;
+    try {
+      const parsed: unknown = JSON.parse(script.slice(start, end + 1));
+      for (const entry of Array.isArray(parsed) ? parsed : [parsed]) {
+        const layer = asObj(asObj(asObj(entry)?.page)?.detail);
+        if (layer && (layer.adDetail || layer.adProperties)) return layer;
+      }
+    } catch {
+      // Outro bloco de dataLayer pode estar válido.
+    }
+  }
+  return null;
+}
+
+function olxProp(props: unknown, name: string): string {
+  const list = Array.isArray(props) ? props : [];
+  for (const item of list) {
+    const prop = asObj(item);
+    if (prop && text(prop.name) === name) return text(prop.value);
+  }
+  return "";
+}
+
+function olxFeatures(props: unknown): string[] {
+  const list = Array.isArray(props) ? props : [];
+  for (const item of list) {
+    const prop = asObj(item);
+    if (!prop || text(prop.name) !== "car_features") continue;
+    const values = Array.isArray(prop.values)
+      ? prop.values.map((value) => text(asObj(value)?.label)).filter(Boolean)
+      : [];
+    if (values.length) return values;
+    return text(prop.value)
+      .split(",")
+      .map((value) => cleanText(value))
+      .filter((value): value is string => Boolean(value));
+  }
+  return [];
+}
+
+function olxSection(content: string, title: string): string {
+  const start = content.indexOf(`>${title}<`);
+  if (start < 0) return "";
+  const tail = content.slice(start);
+  const ends = [
+    tail.indexOf('class="advc-optional-subsection"', 1),
+    tail.indexOf('class="advc-adview-section"', 1),
+    tail.indexOf('<hr class="divider', 1),
+    8000,
+  ].filter((position) => position > 0);
+  return tail.slice(0, Math.min(...ends));
+}
+
+/** Badges das seções do anúncio: opcionais, diferenciais e informações extras. */
+function olxSectionTexts(content: string, title: string): string[] {
+  const section = olxSection(content, title);
+  if (!section) return [];
+  const out: string[] = [];
+  for (const match of section.matchAll(
+    /advc-optional-subsection__item[\s\S]*?<span[^>]*>([^<]+)<\/span>/g,
+  )) {
+    const value = cleanText(match[1]);
+    if (value) out.push(value);
+  }
+  for (const match of section.matchAll(
+    /<div class="olx-core-badge[^"]*"[^>]*aria-label="([^"]+)"/g,
+  )) {
+    const value = cleanText(match[1]);
+    if (value) out.push(value);
+  }
+  if (!out.length) {
+    for (const match of section.matchAll(
+      /<div class="olx-core-badge[^"]*"[^>]*>([^<]+)<\/div>/g,
+    )) {
+      const value = cleanText(match[1]);
+      if (value) out.push(value);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** JSON-LD + dataLayer + seções HTML do detalhe da OLX. */
 export function parseOlxDetail(content: string): OfferDetail | null {
   for (const block of jsonLdBlocks(content)) {
     const offer = asObj(asObj(block)?.makesOffer);
     const car = asObj(offer?.itemOffered);
     if (!car || text(car["@type"]) !== "Car") continue;
+    const layer = olxDataLayer(content);
+    const ad = asObj(layer?.adDetail) ?? {};
+    const props = layer?.adProperties;
     const images = Array.isArray(car.image) ? car.image : [car.image].filter(Boolean);
-    const year = Number(text(car.modelDate).slice(0, 4)) || undefined;
-    return {
+    const year = Number(text(ad.regdate || car.modelDate).slice(0, 4)) || undefined;
+    const features = olxSectionTexts(content, "Opcionais deste veículo");
+    const sellerHighlights = olxSectionTexts(content, "Diferenciais do vendedor");
+    const additionalInfo = olxSectionTexts(content, "Informações adicionais");
+    const detail: OfferDetail = {
       description: cleanText(car.description),
       photos: httpUrls(images),
-      seller: text(asObj(block)?.name) || undefined,
-      version: text(car.model) || undefined,
-      fuel: text(car.fuelType) || undefined,
-      gearbox: text(car.vehicleTransmission) || undefined,
+      seller: text(ad.sellerName) || text(asObj(block)?.name) || undefined,
+      version: text(ad.version) || text(car.model) || undefined,
+      city: text(ad.municipality) || undefined,
+      state: text(ad.state) || undefined,
+      color: text(ad.carcolor) || undefined,
+      fuel: text(ad.fuel) || text(car.fuelType) || undefined,
+      gearbox: text(ad.gearbox) || text(car.vehicleTransmission) || undefined,
+      power: text(ad.motorpower) || olxProp(props, "motorpower") || undefined,
+      steering: text(ad.car_steering) || olxProp(props, "car_steering") || undefined,
+      doors: text(ad.doors) || olxProp(props, "doors") || undefined,
+      plateEnd: text(ad.end_tag) || olxProp(props, "end_tag") || undefined,
+      gnv: text(ad.gnv_kit || ad.has_gnv_kit) || olxProp(props, "gnv_kit") || undefined,
+      features: features.length ? features : olxFeatures(props) || undefined,
+      sellerHighlights: sellerHighlights.length ? sellerHighlights : undefined,
+      additionalInfo: additionalInfo.length ? additionalInfo : undefined,
       ...(year ? { year } : {}),
     };
+    return detail;
   }
   return null;
 }
@@ -318,7 +443,7 @@ export function parseMobiautoDetail(content: string): OfferDetail | null {
     : [];
   const detail: OfferDetail = {
     description: cleanText(deal.comments),
-    photos: photos.slice(0, 12),
+    photos: photos.slice(0, MAX_PHOTOS),
     version: text(deal.trimName) || undefined,
     city: text(deal.dealerCity) || undefined,
     state: text(deal.dealerState) || undefined,

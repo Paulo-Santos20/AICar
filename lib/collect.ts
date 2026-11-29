@@ -85,7 +85,7 @@ export async function applyCollectedPages(
       promotion: ad.promotion,
       kind: "grounding",
       verified: true,
-      photos: ad.photos?.length ? ad.photos.slice(0, 12) : null,
+      photos: ad.photos?.length ? ad.photos : null,
       description: ad.description ?? null,
       year: ad.year ?? null,
       details: Object.values(details).some(Boolean) ? details : null,
@@ -170,7 +170,14 @@ function detailFields(detail: OfferDetail) {
     "fuel",
     "gearbox",
     "seller",
+    "power",
+    "steering",
+    "doors",
+    "plateEnd",
+    "gnv",
     "features",
+    "sellerHighlights",
+    "additionalInfo",
   ] as const) {
     const value = detail[key];
     if (value != null && (!Array.isArray(value) || value.length)) {
@@ -211,8 +218,24 @@ export async function applyDetailPages(
       if (!offer) continue;
       const fields = detailFields(detail);
       if (!Object.keys(fields).length) continue;
-      const merged: OfferDetails = { ...(offer.details ?? {}) };
-      for (const key of ["version", "city", "state", "color", "fuel", "gearbox", "seller", "features"] as const) {
+      const merged: OfferDetails = { ...(offer.details ?? {}), schema: 2 };
+      for (const key of [
+        "version",
+        "city",
+        "state",
+        "color",
+        "fuel",
+        "gearbox",
+        "seller",
+        "power",
+        "steering",
+        "doors",
+        "plateEnd",
+        "gnv",
+        "features",
+        "sellerHighlights",
+        "additionalInfo",
+      ] as const) {
         if (fields[key] != null) Object.assign(merged, { [key]: fields[key] });
       }
       await tx
@@ -221,7 +244,7 @@ export async function applyDetailPages(
           description: fields.description ?? offer.description,
           photos: fields.photos?.length ? fields.photos : offer.photos,
           year: fields.year ?? offer.year,
-          details: Object.keys(merged).length ? merged : null,
+          details: merged,
         })
         .where(eq(offersTable.id, offer.id));
       enriched++;

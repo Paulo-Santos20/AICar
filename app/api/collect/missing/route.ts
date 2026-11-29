@@ -21,7 +21,14 @@ export async function GET(request: Request) {
         ne(offers.kind, "fipe"),
         inArray(offers.source, SOURCES),
         sql`${offers.url} is not null`,
-        or(isNull(offers.photos), sql`jsonb_array_length(${offers.photos}) = 0`),
+        or(
+          isNull(offers.photos),
+          sql`jsonb_array_length(${offers.photos}) = 0`,
+          isNull(offers.description),
+          sql`length(btrim(${offers.description})) = 0`,
+          isNull(offers.details),
+          sql`${offers.details}->>'schema' is null`,
+        ),
       ),
     )
     .orderBy(desc(offers.capturedAt))

@@ -36,6 +36,8 @@ export type Completeness = {
 };
 
 export type OfferDetails = {
+  // schema=2 marca detalhe já enriquecido pelo fluxo completo (evita refetch infinito).
+  schema?: number;
   version?: string;
   city?: string;
   state?: string;
@@ -43,7 +45,14 @@ export type OfferDetails = {
   fuel?: string;
   gearbox?: string;
   seller?: string;
+  power?: string;
+  steering?: string;
+  doors?: string;
+  plateEnd?: string;
+  gnv?: string;
   features?: string[];
+  sellerHighlights?: string[];
+  additionalInfo?: string[];
 };
 
 export const cars = pgTable(
