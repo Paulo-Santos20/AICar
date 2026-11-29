@@ -3,6 +3,8 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
 import { brl } from "./format";
+import { recordPriceWatch } from "./priceHistory";
+import { priceWatchMeta } from "./priceWatch";
 import { canonicalUrl, isPernambuco } from "./pure.ts";
 import { offerMedian } from "./ranking";
 import { cleanAds, isListingPage } from "./scrape.ts";
@@ -134,6 +136,7 @@ export async function applyCollectedPages(
   const now = new Date();
   const all = [...fresh, ...retained];
   const marketMedian = offerMedian(all, row.fipePrice) ?? row.fipePrice;
+  const priceWatch = recordPriceWatch(row.meta?.priceWatch, existing, all, marketMedian, now);
   const prior = row.completeness;
   const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
 
@@ -146,6 +149,7 @@ export async function applyCollectedPages(
       .update(analyses)
       .set({
         marketMedian,
+        meta: priceWatchMeta(priceWatch),
         lastPriceCheckAt: now,
         status: row.status === "partial" && missing.length === 0 ? "complete" : row.status,
         completeness: {
@@ -245,6 +249,12 @@ export async function removeDeadOffers(
     .select()
     .from(offersTable)
     .where(ne(offersTable.kind, "fipe"));
+  const beforeByAnalysis = new Map<number, (typeof existing)[number][]>();
+  for (const offer of existing) {
+    const list = beforeByAnalysis.get(offer.analysisId) ?? [];
+    list.push(offer);
+    beforeByAnalysis.set(offer.analysisId, list);
+  }
   const removed = existing.filter(
     (offer) =>
       offer.kind === "grounding" &&
@@ -259,17 +269,29 @@ export async function removeDeadOffers(
     .where(inArray(offersTable.id, removed.map((offer) => offer.id)));
 
   const analysisRows = await db()
-    .select({ id: analyses.id, fipePrice: analyses.fipePrice })
+    .select({ id: analyses.id, fipePrice: analyses.fipePrice, meta: analyses.meta })
     .from(analyses)
     .where(inArray(analyses.id, affected));
+  const now = new Date();
   for (const row of analysisRows) {
     const all = await db()
       .select()
       .from(offersTable)
       .where(and(eq(offersTable.analysisId, row.id), ne(offersTable.kind, "fipe")));
+    const marketMedian = offerMedian(all, row.fipePrice) ?? row.fipePrice;
+    const priceWatch = recordPriceWatch(
+      row.meta?.priceWatch,
+      beforeByAnalysis.get(row.id) ?? [],
+      all,
+      marketMedian,
+      now,
+    );
     await db()
       .update(analyses)
-      .set({ marketMedian: offerMedian(all, row.fipePrice) ?? row.fipePrice })
+      .set({
+        marketMedian,
+        meta: priceWatchMeta(priceWatch),
+      })
       .where(eq(analyses.id, row.id));
   }
 

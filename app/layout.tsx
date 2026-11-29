@@ -84,7 +84,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 consulta
               </Link>
               <Link href="/acompanhamento" className="hover:text-accent">
-                execução
+                acompanhamento
               </Link>
             </nav>
           </div>

@@ -1,6 +1,8 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./db";
 import { brl } from "./format";
+import { recordPriceWatch } from "./priceHistory";
+import { priceWatchMeta } from "./priceWatch";
 import {
   canonicalUrl,
   isAggregator,
@@ -217,6 +219,13 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     const withKm = medianOffers.filter((o) => o.mileageKm != null).length;
     const sites = [...new Set(medianOffers.map((o) => o.source).filter(Boolean))].join("/") || "nenhum";
     const marketMedian = offerMedian(medianOffers, fipe) ?? fipe;
+    const priceWatch = recordPriceWatch(
+      row.a.meta?.priceWatch,
+      existing,
+      medianOffers,
+      marketMedian,
+      now,
+    );
     const prior = row.a.completeness;
     const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
 
@@ -236,6 +245,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         .update(analyses)
         .set({
           marketMedian,
+          meta: priceWatchMeta(priceWatch),
           lastPriceCheckAt: now,
           status: row.a.status === "partial" && missing.length === 0 ? "complete" : row.a.status,
           completeness: {
