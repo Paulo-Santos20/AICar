@@ -3,10 +3,13 @@ import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { dateTimeBR } from "./format";
 import { carFamily } from "./pure.ts";
-import { extensionCarRows } from "./queries";
+import { automaticCarFilter, extensionCarRows } from "./queries";
 import { analyses, cars, offers, type OfferDetails } from "./schema";
 
 export const CONSULTA_PAGE_SIZE = 20;
+
+/** Anúncio com câmbio manual detectado na ficha nunca entra na consulta. */
+export const automaticOfferFilter = sql`lower(coalesce(${offers.details}->>'gearbox', '')) <> 'manual'`;
 
 export type ConsultaDetails = OfferDetails;
 
@@ -50,7 +53,7 @@ function positive(value: string | null | undefined): number | null {
 }
 
 async function whereFilters(filters: ConsultaFilters): Promise<SQL[]> {
-  const conditions: SQL[] = [ne(offers.kind, "fipe")];
+  const conditions: SQL[] = [ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter];
 
   const [brand, name, exactYear] = (filters.car ?? "").split("|");
   if (brand && name) {
@@ -177,22 +180,27 @@ export async function consultaMeta() {
         latest: sql<Date | string | null>`max(${offers.capturedAt})`,
       })
       .from(offers)
-      .where(ne(offers.kind, "fipe")),
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter)),
     db()
       .select({ brand: cars.brand, model: cars.model, year: cars.year })
       .from(cars)
+      .where(automaticCarFilter)
       .orderBy(cars.brand, cars.model, cars.year),
     db()
       .select({ year: offers.year, carYear: cars.year })
       .from(offers)
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
-      .where(ne(offers.kind, "fipe")),
+      .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter)),
     extensionCarRows(),
     db()
       .select({ source: offers.source, n: sql<number>`count(*)::int` })
       .from(offers)
-      .where(ne(offers.kind, "fipe"))
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter))
       .groupBy(offers.source)
       .orderBy(desc(sql`count(*)`)),
     db()
@@ -201,7 +209,9 @@ export async function consultaMeta() {
         n: sql<number>`count(*)::int`,
       })
       .from(offers)
-      .where(and(ne(offers.kind, "fipe"), sql`nullif(btrim(${offers.details}->>'seller'), '') is not null`))
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter, sql`nullif(btrim(${offers.details}->>'seller'), '') is not null`))
       .groupBy(sql`btrim(${offers.details}->>'seller')`)
       .orderBy(desc(sql`count(*)`)),
   ]);

@@ -477,13 +477,18 @@ export function cleanDetails(
  * A FIPE marca câmbio manual como "Mec." ou "Manual", mas nem sempre.
  * ponytail: códigos conhecidos entram aqui; adicione quando outro modelo sem marcação aparecer.
  */
-const MANUAL_FIPE_CODES = new Set(["001505-9"]); // Cronos Drive 1.3 2022
+export const MANUAL_FIPE_CODES = new Set(["001505-9"]); // Cronos Drive 1.3 2022
 
 export function isManualCar(model: string, fipeCode?: string | null) {
   return (
     /\bmec\.|\bmanual\b/i.test(model) ||
     (!!fipeCode && MANUAL_FIPE_CODES.has(fipeCode.trim()))
   );
+}
+
+/** Só entra quem a FIPE marca como automático/CVT e não está na lista de manuais. */
+export function isAutomaticCar(model: string, fipeCode?: string | null) {
+  return !isManualCar(model, fipeCode) && AUTO_GEARBOX.test(model);
 }
 
 /** "11,9 cidade · 15,5 estrada km/l" — null quando não há número. */

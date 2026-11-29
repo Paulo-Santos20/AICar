@@ -12,6 +12,7 @@ import {
   familyName,
   isAggregator,
   isAuction,
+  isAutomaticCar,
   isDeal,
   isPromotion,
   matchCarLabel,
@@ -409,6 +410,14 @@ test("confiança do Onix Turbo respeita a correia banhada a óleo", () => {
 test("código FIPE identifica manual mesmo sem 'Mec.' no nome", () => {
   assert.equal(isManualCar("CRONOS DRIVE 1.3 8V Flex", "001505-9"), true);
   assert.equal(isManualCar("ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", "004514-4"), false);
+});
+
+test("só automáticos entram nas buscas e listas", () => {
+  assert.equal(isAutomaticCar("ONIX HATCH LT 1.0 12V TB Flex 5p Aut."), true);
+  assert.equal(isAutomaticCar("POLO 200 TSI 1.0 Flex 12V CVT"), true);
+  assert.equal(isAutomaticCar("ETIOS XS Sedan 1.5 Flex 16V 4p Mec."), false);
+  assert.equal(isAutomaticCar("CRONOS DRIVE 1.3 8V Flex", "001505-9"), false);
+  assert.equal(isAutomaticCar("CRONOS DRIVE 1.3 8V Flex"), false);
 });
 
 test("detalhes saneiam números e listas; sem evidência não inventa", () => {

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { gemini } from "@/lib/llm";
 import { cleanDetails, extractJson, type CarDetails } from "@/lib/pure";
 import { DETAILS_SCHEMA, detailsPrompt } from "@/lib/prompts";
+import { automaticCarFilter } from "@/lib/queries";
 import { analyses, cars } from "@/lib/schema";
 import { webSearch } from "@/lib/search";
 
@@ -35,7 +36,7 @@ async function backfill(request: Request) {
     .filter((n) => Number.isInteger(n) && n > 0);
   const d = db();
 
-  const ranking = sql`${analyses.status} in ('complete', 'partial') and ${cars.model} not ilike '%mec.%' and ${cars.model} not ilike '%manual%'`;
+  const ranking = and(sql`${analyses.status} in ('complete', 'partial')`, automaticCarFilter);
   const missingByMode =
     mode === "consumo"
       ? sql`${ranking} and ${analyses.meta}->'consumoFilledAt' is null and (${analyses.meta}->'details'->'consumo'->>'cidade' is null or ${analyses.meta}->'details'->'consumo'->>'fonte' is null)`
@@ -70,7 +71,7 @@ async function backfill(request: Request) {
 
   for (const { a, c } of rows) {
     try {
-      const automatic = /\baut\b|\bcvt\b/i.test(c.model) ? "câmbio automático" : "";
+      const automatic = "câmbio automático";
       const query =
         mode === "consumo"
           ? `${c.brand} ${c.model} ${c.year} ${c.fuel ?? ""} ${automatic} consumo cidade estrada gasolina Inmetro PBEV km/l ficha técnica`

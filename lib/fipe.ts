@@ -1,4 +1,4 @@
-import { carFamily, normalizeFipe } from "./pure";
+import { carFamily, isAutomaticCar, normalizeFipe } from "./pure";
 
 const BASE = "https://parallelum.com.br/fipe/api/v1/carros";
 
@@ -45,10 +45,10 @@ export async function brands(): Promise<FipeBrand[]> {
   return normalizeFipe(await get<FipeBrand[]>("/marcas"));
 }
 
-/** Lista completa da FIPE: o seletor mostra todas as versões com o nome inteiro. */
+/** Só versões automáticas/CVT da FIPE; manuais nunca chegam ao seletor. */
 export async function models(brand: string): Promise<FipeModel[]> {
   const data = await get<{ modelos: FipeModel[] }>(`/marcas/${brand}/modelos`);
-  return normalizeFipe(data.modelos);
+  return normalizeFipe(data.modelos).filter((m) => isAutomaticCar(m.nome));
 }
 
 export async function years(brand: string, model: string): Promise<FipeYear[]> {
@@ -138,7 +138,9 @@ export async function resolveCar(
   const family = carFamily(brandName, modelName).toLocaleLowerCase("pt-BR");
   const data = await get<{ modelos: FipeModel[] }>(`/marcas/${brand.codigo}/modelos`);
   const sameFamily = normalizeFipe(data.modelos).filter(
-    (m) => carFamily(null, m.nome).toLocaleLowerCase("pt-BR") === family,
+    (m) =>
+      isAutomaticCar(m.nome) &&
+      carFamily(null, m.nome).toLocaleLowerCase("pt-BR") === family,
   );
   if (!sameFamily.length) return null;
 

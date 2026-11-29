@@ -5,6 +5,7 @@ import {
   canonicalUrl,
   isAggregator,
   isAuction,
+  isAutomaticCar,
   isPromotion,
   mileageFromText,
   offerMatchesCar,
@@ -14,6 +15,7 @@ import {
   type CarCondition,
 } from "./pure";
 import { offerMedian } from "./ranking";
+import { automaticCarFilter } from "./queries";
 import { claimJobs, enqueuePriceRetry, finishJob, sweepPriceQueue } from "./queue";
 import {
   cleanAds,
@@ -119,6 +121,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     .where(eq(analyses.id, analysisId))
     .limit(1);
   if (!row) throw new Error("análise não encontrada");
+  if (!isAutomaticCar(row.c.model, row.c.fipeCode)) return;
 
   const car = { brand: row.c.brand, model: row.c.model, year: row.c.year };
   const fipe = row.a.fipePrice;
@@ -288,10 +291,14 @@ export async function runPriceChecks(limit = 3) {
   const rows = await db()
     .select({ id: analyses.id })
     .from(analyses)
+    .innerJoin(cars, eq(analyses.carId, cars.id))
     .where(
-      sql`${analyses.status} in ('complete', 'partial')
-        and (${analyses.lastPriceCheckAt} is null
-          or ${analyses.lastPriceCheckAt} < now() - interval '20 hours')`,
+      and(
+        sql`${analyses.status} in ('complete', 'partial')
+          and (${analyses.lastPriceCheckAt} is null
+            or ${analyses.lastPriceCheckAt} < now() - interval '20 hours')`,
+        automaticCarFilter,
+      ),
     )
     .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id)
     .limit(batch);

@@ -216,8 +216,8 @@ export async function runAnalysis(
       ? `\n\nANO MÍNIMO: use somente veículos ${input.minYear} ou mais novos.`
       : "";
     const queries = [
-      `${car.brand} ${car.model} ${yearHint} preço usado à venda anúncio`,
-      `${car.brand} ${car.model} ${yearHint} problemas manutenção consumo confiabilidade`,
+      `${car.brand} ${car.model} ${yearHint} câmbio automático preço usado à venda anúncio`,
+      `${car.brand} ${car.model} ${yearHint} câmbio automático problemas manutenção consumo confiabilidade`,
     ];
     const found = await Promise.allSettled(queries.map((q) => webSearch(q, 6)));
     const seenUrl = new Set<string>();

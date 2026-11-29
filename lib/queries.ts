@@ -5,7 +5,7 @@ import {
   carGroupKey,
   cleanDetails,
   dealDiscount,
-  isManualCar,
+  MANUAL_FIPE_CODES,
   reliabilityCap,
   type CarDetails,
 } from "./pure";
@@ -13,6 +13,10 @@ import { composite, consumoScore, priceScore } from "./ranking";
 
 export type CarRow = typeof cars.$inferSelect;
 export type AnalysisRow = typeof analyses.$inferSelect;
+
+/** Filtro único de câmbio: automático/CVT, exceto códigos FIPE manuais conhecidos. */
+const manualCodes = [...MANUAL_FIPE_CODES].map((code) => sql`${code}`);
+export const automaticCarFilter = sql`(${cars.model} ilike '%aut%' or ${cars.model} ilike '%cvt%') and ${cars.model} not ilike '%mec.%' and ${cars.model} not ilike '%manual%' and coalesce(${cars.fipeCode}, '') not in (${sql.join(manualCodes, sql`, `)})`;
 
 export type AnalyzedCar = {
   analysis: AnalysisRow;
@@ -104,6 +108,7 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
       .select({ a: analyses, c: cars })
       .from(analyses)
       .innerJoin(cars, eq(analyses.carId, cars.id))
+      .where(automaticCarFilter)
       .orderBy(desc(analyses.createdAt)),
     d
       .select({ id: sql<string>`${analysisQueue.payload}->>'analysisId'` })
@@ -120,7 +125,7 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
   const hidden = new Set(queued.map((q) => Number(q.id)).filter(Number.isInteger));
   const hiddenCars = new Set<number>();
   const latest = new Map<number, (typeof rows)[number]>();
-  for (const row of rows.filter((r) => !isManualCar(r.c.model, r.c.fipeCode))) {
+  for (const row of rows) {
     if (hidden.has(row.a.id)) hiddenCars.add(row.c.id);
     if (hiddenCars.has(row.c.id)) continue;
     if (!latest.has(row.c.id)) latest.set(row.c.id, row);
@@ -173,7 +178,7 @@ export async function getAnalysis(id: number) {
     .select({ a: analyses, c: cars })
     .from(analyses)
     .innerJoin(cars, eq(analyses.carId, cars.id))
-    .where(eq(analyses.id, id))
+    .where(and(eq(analyses.id, id), automaticCarFilter))
     .limit(1);
   if (!row) return null;
 
@@ -212,7 +217,7 @@ export async function extensionCarRows() {
     .select({ a: analyses, c: cars })
     .from(analyses)
     .innerJoin(cars, eq(analyses.carId, cars.id))
-    .where(sql`${analyses.status} in ('complete', 'partial')`)
+    .where(and(sql`${analyses.status} in ('complete', 'partial')`, automaticCarFilter))
     .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id);
 }
 

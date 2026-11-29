@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { runAnalysis, type ProgressEvent } from "@/lib/analysis";
 import { enqueue } from "@/lib/queue";
-import { RATE_MAX, RATE_WINDOW_MS, rateWindow } from "@/lib/pure";
+import { isAutomaticCar, RATE_MAX, RATE_WINDOW_MS, rateWindow } from "@/lib/pure";
 import { CRITERION_IDS } from "@/lib/ranking";
 
 export const maxDuration = 60;
@@ -53,6 +53,10 @@ export async function POST(request: Request) {
       { error: "Dados inválidos", issues: parsed.error.issues.map((i) => i.message) },
       { status: 400 },
     );
+  }
+
+  if (parsed.data.cars.some((car) => !isAutomaticCar(car.model, car.fipeCode))) {
+    return Response.json({ error: "somente carros automáticos" }, { status: 400 });
   }
 
   const encoder = new TextEncoder();

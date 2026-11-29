@@ -7,9 +7,9 @@ import {
   consumoLabel,
   desempenhoLabel,
   extractJson,
-  isManualCar,
   reliabilityCap,
 } from "./pure";
+import { automaticCarFilter } from "./queries";
 import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts";
 import { clamp, CRITERIA, median } from "./ranking";
 import { analyses, cars, offers, rankingState, scores } from "./schema";
@@ -47,17 +47,10 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
         brand: cars.brand,
         model: cars.model,
         year: cars.year,
-        fipeCode: cars.fipeCode,
       })
       .from(analyses)
       .innerJoin(cars, eq(analyses.carId, cars.id))
-      .where(
-        and(
-          sql`${analyses.status} in ('complete', 'partial')`,
-          sql`${cars.model} not ilike '%mec.%'`,
-          sql`${cars.model} not ilike '%manual%'`,
-        ),
-      )
+      .where(and(sql`${analyses.status} in ('complete', 'partial')`, automaticCarFilter))
       .orderBy(analyses.id),
     d.select({
       analysisId: offers.analysisId,
@@ -68,7 +61,7 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
     d.select().from(scores),
   ]);
 
-  const eligible = rows.filter((r) => !isManualCar(r.model, r.fipeCode));
+  const eligible = rows;
   const now = new Date();
   const total = eligible.length;
   const { start, end, done, next } = batchWindow(offset, limit, total);
