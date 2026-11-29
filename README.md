@@ -60,6 +60,14 @@ Falha na verificação: `POST /api/cron/process` (10 em 10 min) reprocessa a fil
 tenta de novo até 3 vezes, a cada 10 min. Tentativas e erros aparecem em
 `/acompanhamento`, junto com as linhas `runs`.
 
+## Coleta pelo navegador (extensão)
+
+`extension/` tem uma extensão MV3 que varre OLX, Webmotors e Mobiauto com o IP e
+os cookies do Chrome, uma vez por hora, 3 carros por vez em rodízio. Ela não tem
+chave de API: envia HTML/JSON bruto para `/api/collect/ingest` com um
+`COLLECTOR_TOKEN` próprio. O token fica só no `chrome.storage.local`; veja
+`extension/README.md` para instalar.
+
 ## Limites conhecidos
 
 - Função da Vercel (Hobby) tem ~60 s: a análise faz no máximo 4 chamadas externas,

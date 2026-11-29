@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CARAÍ — coletor de preços</title>
+    <style>
+      :root { font-family: system-ui, sans-serif; color: #17212b; background: #f5f7f9; }
+      body { max-width: 620px; margin: 32px auto; padding: 0 20px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      p { color: #5b6875; line-height: 1.5; }
+      .card { background: #fff; border: 1px solid #dde3e9; border-radius: 12px; padding: 20px; margin: 18px 0; }
+      label { display: block; font-weight: 600; margin: 12px 0 6px; }
+      input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd4dd; border-radius: 8px; font: inherit; }
+      button { margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 8px; background: #0f6b56; color: #fff; font: inherit; cursor: pointer; }
+      button + button { margin-left: 8px; background: #e7edf2; color: #17212b; }
+      #message { min-height: 20px; margin-top: 12px; font-size: 14px; }
+      #log { padding-left: 18px; font-size: 13px; line-height: 1.6; color: #43515e; }
+      code { background: #eef2f5; padding: 1px 5px; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>CARAÍ — coletor de preços</h1>
+    <p>Varre OLX, Webmotors e Mobiauto uma vez por hora, enquanto o Chrome estiver aberto. O token fica só neste navegador.</p>
+
+    <div class="card">
+      <label for="baseUrl">Endereço do app</label>
+      <input id="baseUrl" type="url" placeholder="https://aicar-alpha.vercel.app" />
+      <label for="token">Token de coleta</label>
+      <input id="token" type="password" autocomplete="off" placeholder="COLLECTOR_TOKEN do .env" />
+      <button id="save">Salvar</button>
+      <button id="runNow">Coletar agora</button>
+      <div id="message"></div>
+    </div>
+
+    <div class="card">
+      <strong>Status</strong>
+      <p id="status">Carregando…</p>
+      <ul id="log"></ul>
+    </div>
+
+    <p>Para achar o token em dev: <code>COLLECTOR_TOKEN</code> no arquivo <code>.env</code> do projeto. Em produção, defina a variável de ambiente no provedor.</p>
+    <script src="options.js"></script>
+  </body>
+</html>

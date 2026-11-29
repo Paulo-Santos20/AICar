@@ -28,6 +28,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // /api/cron já tem segredo próprio (Bearer) e não deve pedir Basic Auth.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/cron).*)"],
+  // /api/cron e /api/collect têm token próprio (Bearer) e não pedem Basic Auth.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/cron|api/collect).*)"],
 };

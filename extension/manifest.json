@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "CARAÍ — coletor de preços",
+  "version": "1.0.0",
+  "description": "Varre OLX, Webmotors e Mobiauto com o IP do navegador e envia os preços ao CARAÍ.",
+  "permissions": ["alarms", "storage", "scripting", "tabs"],
+  "host_permissions": [
+    "https://www.olx.com.br/*",
+    "https://*.olx.com.br/*",
+    "https://www.webmotors.com.br/*",
+    "https://www.mobiauto.com.br/*",
+    "https://napista.com.br/*",
+    "https://aicar-alpha.vercel.app/*",
+    "http://localhost:3000/*"
+  ],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_title": "CARAÍ — configurações", "default_popup": "options.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "icons": { "192": "icons/icon-192.png", "512": "icons/icon-512.png" }
+}
