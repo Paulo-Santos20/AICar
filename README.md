@@ -74,7 +74,9 @@ informações adicionais do HTML; a Webmotors lê `PhotoPath`/`Media.Photos` da 
 a Napista lê `__NEXT_DATA__`. Tudo alimenta `/consulta`, que pagina 20 anúncios
 por vez, filtra no banco e abre a galeria em tela cheia. Anúncios com foto ou
 descrição incompletas entram em `/api/collect/missing` e são varridos em lotes
-retomáveis pelo botão **Varrer fotos** ou pelo ciclo automático.
+retomáveis pelo botão **Varrer fotos** ou pelo ciclo automático. Só entram
+anúncios de Pernambuco: a busca usa filtro estadual e o detalhe remove anúncios
+de outro estado; respostas 404/410 apagam o anúncio em todas as análises.
 
 ## Limites conhecidos
 
