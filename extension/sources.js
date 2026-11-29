@@ -24,7 +24,7 @@ function searchUrls(car) {
         `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${encodeURIComponent(`${car.brand} ${family}`)}&o=${o}`,
     ),
     webmotors: [
-      `https://www.webmotors.com.br/carros/estado-pe/${brand}/${model}?anoDe=${year - 1}&anoAte=${year + 1}`,
+      `https://www.webmotors.com.br/carros/pe/${brand}/${model}?tipoveiculo=carros&estadocidade=Pernambuco&marca1=${brand}&modelo1=${model}&page=1`,
     ],
     mobiauto: [1, 2].map((page) => `https://www.mobiauto.com.br/comprar/carros/pe/${brand}/${model}?page=${page}`),
     napista: [year - 1, year, year + 1].map(

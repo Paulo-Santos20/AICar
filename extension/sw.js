@@ -19,11 +19,11 @@ async function log(message) {
   console.log("[CARAÍ]", entry.message);
 }
 
-async function fetchText(url, tries = 2) {
+async function fetchText(url, tries = 2, headers = {}) {
   let last;
   for (let i = 0; i < tries; i++) {
     try {
-      const response = await fetch(url, { credentials: "include", cache: "no-store" });
+      const response = await fetch(url, { credentials: "include", cache: "no-store", headers });
       if (!response.ok) {
         const error = new Error(`HTTP ${response.status}`);
         error.status = response.status;
@@ -49,7 +49,9 @@ async function collectWebmotors(searchUrl) {
   // A API devolve 403 intermitente; a homepage primeiro costuma liberar a sessão.
   await fetchText("https://www.webmotors.com.br/", 1).catch(() => {});
   await delay(2500);
-  return fetchText(`https://www.webmotors.com.br/api/search/car?url=${encodeURIComponent(searchUrl)}`, 3);
+  return fetchText(`https://www.webmotors.com.br/api/search/car?url=${encodeURIComponent(searchUrl)}`, 3, {
+    accept: "application/json",
+  });
 }
 
 async function ingest(base, headers, analysisId, pages) {
@@ -100,7 +102,11 @@ async function collectDetails(base, headers, analysisId, result) {
   for (const raw of (result.detailUrls || []).slice(0, DETAIL_LIMIT)) {
     const source = sourceOf(raw);
     try {
-      const content = await fetchText(detailTarget(raw, source), 1);
+      const content = await fetchText(
+        detailTarget(raw, source),
+        1,
+        source === "webmotors.com.br" ? { accept: "application/json" } : {},
+      );
       pages.push({ type: "detail", source, url: raw, content });
     } catch (error) {
       if (error.status === 404 || error.status === 410) {
