@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   parseCollectedPages,
+  parseDetailPages,
   parseMobiautoCards,
+  parseMobiautoDetail,
+  parseMobiautoNext,
+  parseOlxDetail,
   parseWebmotorsApi,
 } from "./collectParsers.ts";
+import { parseOlxCards } from "./scrape.ts";
 
 const webmotors = JSON.stringify({
   SearchResults: [
@@ -38,6 +43,66 @@ const mobiauto = JSON.stringify({
   ],
 });
 
+const mobiautoHtml = `<html><a href="https://www.mobiauto.com.br/comprar/carros/brasil/chevrolet/onix/2019/1-0-lt-spe-4/detalhes/33779083?page=detail"></a><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+  props: {
+    pageProps: {
+      deals: {
+        results: [
+          {
+            id: 33779083,
+            price: 55900,
+            km: 106440,
+            priceTag: "GOOD_PRICE",
+            trim: {
+              name: "1.0 LT SPE/4",
+              productionYear: 2019,
+              make: { name: "Chevrolet" },
+              model: { name: "Onix", year: 2019 },
+              fuel: { name: "Flex" },
+              transmission: { name: "Manual" },
+            },
+            dealer: { name: "1000 Valle", location: { city: "Pouso Alegre", state: "MG" } },
+            images: [{ imageId: 747870847, position: 0 }],
+          },
+        ],
+      },
+    },
+  },
+})}</script></html>`;
+
+const mobiautoDetailHtml = `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+  props: {
+    pageProps: {
+      deal: {
+        price: 55900,
+        comments: "Entrada de 3 Mil<br>Aceitamos FGTS",
+        modelYear: 2019,
+        trimName: "1.0 LT SPE/4",
+        dealerName: "1000 Valle",
+        dealerCity: "Pouso Alegre",
+        dealerState: "MG",
+        colorName: "Prata",
+        fuelName: "Flex",
+        transmissionName: "Manual",
+        features: { CAR_COMFORT: [{ id: 2, name: "Ar condicionado" }] },
+      },
+      images: [{ imageSrc: "https://image1.mobiauto.com.br/images/api/images/v1.0/747870847/transform/x.jpg" }],
+    },
+  },
+})}</script></html>`;
+
+const olxDetailHtml = `<html><script type="application/ld+json">${JSON.stringify({
+  "@type": "Person",
+  name: "M2 Autos",
+  makesOffer: {
+    itemOffered: {
+      "@type": "Car",
+      description: "Onix 1.0 LT<br>2022<br>76.000 km",
+      image: [{ contentUrl: "https://img.olx.com.br/images/17/178601103588225.jpg" }],
+    },
+  },
+})}</script></html>`;
+
 test("Webmotors: preço, km, ano e link do anúncio", () => {
   const [ad] = parseWebmotorsApi(webmotors);
   assert.equal(ad.price, 63990);
@@ -55,11 +120,66 @@ test("Mobiauto: cards lidos do DOM viram ofertas", () => {
   assert.equal(ad.condition, "usado");
 });
 
+test("Mobiauto: __NEXT_DATA__ da busca vira oferta com foto, versão e revenda", () => {
+  const [ad] = parseMobiautoNext(mobiautoHtml);
+  assert.equal(ad.price, 55900);
+  assert.equal(ad.mileageKm, 106440);
+  assert.equal(ad.city, "Pouso Alegre");
+  assert.equal(ad.gearbox, "Manual");
+  assert.equal(ad.promotion, true);
+  assert.match(ad.url, /\/detalhes\/33779083/);
+  assert.equal(ad.photos?.[0], "https://image1.mobiauto.com.br/images/api/images/v1.0/747870847/transform/fl_progressive,f_webp,q_70,w_800");
+});
+
+test("OLX: card de busca já traz uma foto", () => {
+  const html = `<div data-testid="adcard-link" title="Chevrolet Onix 2022" href="https://pe.olx.com.br/grande-recife/chevrolet-onix-2022-1554070442"><img src="https://img.olx.com.br/thumbs700x500/29/294623821877602.webp">R$ 55.000</div>`;
+  const [ad] = parseOlxCards(html);
+  assert.equal(ad.price, 55000);
+  assert.equal(ad.photos?.[0], "https://img.olx.com.br/thumbs700x500/29/294623821877602.webp");
+});
+
+test("OLX: detalhe traz descrição, galeria e vendedor", () => {
+  const detail = parseOlxDetail(olxDetailHtml);
+  assert.equal(detail?.seller, "M2 Autos");
+  assert.match(detail?.description ?? "", /76\.000 km/);
+  assert.equal(detail?.photos?.length, 1);
+});
+
+test("Mobiauto: detalhe traz itens de série e especificações", () => {
+  const detail = parseMobiautoDetail(mobiautoDetailHtml);
+  assert.equal(detail?.year, 2019);
+  assert.equal(detail?.color, "Prata");
+  assert.equal(detail?.features?.[0], "Ar condicionado");
+  assert.equal(detail?.photos?.length, 1);
+});
+
 test("páginas são roteadas para o parser da fonte", () => {
   const result = parseCollectedPages([
     { source: "webmotors.com.br", url: "https://www.webmotors.com.br/", content: webmotors },
-    { source: "mobiauto.com.br", url: "https://www.mobiauto.com.br/", content: mobiauto },
+    { source: "mobiauto.com.br", url: "https://www.mobiauto.com.br/", content: mobiautoHtml },
   ]);
   assert.deepEqual(result.sources, ["webmotors.com.br", "mobiauto.com.br"]);
   assert.deepEqual(result.ads.map((ad) => ad.source), ["webmotors.com.br", "mobiauto.com.br"]);
+});
+
+test("detalhes são roteados sem virar novas ofertas", () => {
+  const pages = [
+    {
+      type: "detail" as const,
+      source: "olx.com.br" as const,
+      url: "https://pe.olx.com.br/grande-recife/chevrolet-onix-2022-1554070442",
+      content: olxDetailHtml,
+    },
+    {
+      type: "detail" as const,
+      source: "mobiauto.com.br" as const,
+      url: "https://www.mobiauto.com.br/comprar/carros/brasil/chevrolet/onix/2019/1-0-lt-spe-4/detalhes/33779083",
+      content: mobiautoDetailHtml,
+    },
+  ];
+  assert.equal(parseCollectedPages(pages).ads.length, 0);
+  const details = parseDetailPages(pages);
+  assert.equal(details.length, 2);
+  assert.equal(details[0].detail.seller, "M2 Autos");
+  assert.equal(details[1].detail.year, 2019);
 });

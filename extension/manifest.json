@@ -3,7 +3,7 @@
   "name": "CARAÍ — coletor de preços",
   "version": "1.0.0",
   "description": "Varre OLX, Webmotors e Mobiauto com o IP do navegador e envia os preços ao CARAÍ.",
-  "permissions": ["alarms", "storage", "scripting", "tabs"],
+  "permissions": ["alarms", "storage"],
   "host_permissions": [
     "https://www.olx.com.br/*",
     "https://*.olx.com.br/*",

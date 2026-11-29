@@ -6,8 +6,13 @@ import { brl } from "./format";
 import { canonicalUrl } from "./pure.ts";
 import { offerMedian } from "./ranking";
 import { cleanAds, isListingPage } from "./scrape.ts";
-import { analyses, cars, offers as offersTable, runs } from "./schema";
-import { ingestSchema, parseCollectedPages } from "./collectParsers.ts";
+import { analyses, cars, offers as offersTable, runs, type OfferDetails } from "./schema";
+import {
+  ingestSchema,
+  parseCollectedPages,
+  parseDetailPages,
+  type OfferDetail,
+} from "./collectParsers.ts";
 
 export { ingestSchema };
 
@@ -23,6 +28,8 @@ const MAX_PER_SOURCE: Record<string, number> = {
   "webmotors.com.br": 1,
   "mobiauto.com.br": 4,
 };
+
+const DETAIL_SOURCES = ["olx.com.br", "mobiauto.com.br", "webmotors.com.br"];
 
 /**
  * Troca só as ofertas grounding das fontes que a extensão visitou. Manuais,
@@ -56,6 +63,16 @@ export async function applyCollectedPages(
     if ((perSource.get(ad.source) ?? 0) >= cap) continue;
     seen.add(url);
     perSource.set(ad.source, (perSource.get(ad.source) ?? 0) + 1);
+    const details: OfferDetails = {
+      version: ad.version,
+      city: ad.city,
+      state: ad.state,
+      color: ad.color,
+      fuel: ad.fuel,
+      gearbox: ad.gearbox,
+      seller: ad.seller,
+      features: ad.features,
+    };
     fresh.push({
       analysisId,
       title: ad.title,
@@ -68,6 +85,10 @@ export async function applyCollectedPages(
       promotion: ad.promotion,
       kind: "grounding",
       verified: true,
+      photos: ad.photos?.length ? ad.photos.slice(0, 12) : null,
+      description: ad.description ?? null,
+      year: ad.year ?? null,
+      details: Object.values(details).some(Boolean) ? details : null,
       capturedAt: new Date(),
     });
   }
@@ -114,5 +135,104 @@ export async function applyCollectedPages(
     });
   });
 
-  return { analysisId, sources, offers: fresh.length, total: all.length, marketMedian };
+  // A extensão busca detalhes só dos anúncios recém-salvos (sem abrir abas).
+  const detailCaps: Record<string, number> = { "olx.com.br": 3, "mobiauto.com.br": 2, "webmotors.com.br": 1 };
+  const detailUrls: string[] = [];
+  for (const offer of fresh) {
+    const source = offer.source ?? "";
+    if (!offer.url || !DETAIL_SOURCES.includes(source)) continue;
+    if ((detailCaps[source] ?? 0) <= 0) continue;
+    detailCaps[source]--;
+    detailUrls.push(offer.url);
+    if (detailUrls.length >= 6) break;
+  }
+
+  return {
+    analysisId,
+    sources,
+    offers: fresh.length,
+    total: all.length,
+    marketMedian,
+    detailUrls,
+  };
+}
+
+function detailFields(detail: OfferDetail) {
+  const fields: OfferDetail = {};
+  for (const key of [
+    "description",
+    "photos",
+    "year",
+    "version",
+    "city",
+    "state",
+    "color",
+    "fuel",
+    "gearbox",
+    "seller",
+    "features",
+  ] as const) {
+    const value = detail[key];
+    if (value != null && (!Array.isArray(value) || value.length)) {
+      Object.assign(fields, { [key]: value });
+    }
+  }
+  return fields;
+}
+
+/** 2ª passagem: enriquece anúncios existentes; preço, mediana e manuais intactos. */
+export async function applyDetailPages(
+  analysisId: number,
+  pages: z.infer<typeof ingestSchema>["pages"],
+) {
+  const [analysis] = await db()
+    .select({ id: analyses.id })
+    .from(analyses)
+    .where(eq(analyses.id, analysisId))
+    .limit(1);
+  if (!analysis) throw new Error("análise não encontrada");
+
+  const details = parseDetailPages(pages);
+  const existing = await db()
+    .select()
+    .from(offersTable)
+    .where(and(eq(offersTable.analysisId, analysisId), ne(offersTable.kind, "fipe")));
+  const byUrl = new Map<string, (typeof existing)[number]>();
+  for (const offer of existing) {
+    const key = canonicalUrl(offer.url);
+    if (key) byUrl.set(key, offer);
+  }
+
+  let enriched = 0;
+  await db().transaction(async (tx) => {
+    for (const { url, detail } of details) {
+      const key = canonicalUrl(url);
+      const offer = key ? byUrl.get(key) : null;
+      if (!offer) continue;
+      const fields = detailFields(detail);
+      if (!Object.keys(fields).length) continue;
+      const merged: OfferDetails = { ...(offer.details ?? {}) };
+      for (const key of ["version", "city", "state", "color", "fuel", "gearbox", "seller", "features"] as const) {
+        if (fields[key] != null) Object.assign(merged, { [key]: fields[key] });
+      }
+      await tx
+        .update(offersTable)
+        .set({
+          description: fields.description ?? offer.description,
+          photos: fields.photos?.length ? fields.photos : offer.photos,
+          year: fields.year ?? offer.year,
+          details: Object.keys(merged).length ? merged : null,
+        })
+        .where(eq(offersTable.id, offer.id));
+      enriched++;
+    }
+    await tx.insert(runs).values({
+      analysisId,
+      provider: "extensao-detalhes",
+      status: "ok",
+      detail: `${details.length} página(s) lida(s) · ${enriched} anúncio(s) enriquecido(s)`,
+    });
+  });
+
+  return { analysisId, enriched, pages: details.length };
 }

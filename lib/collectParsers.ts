@@ -11,11 +11,31 @@ export const ingestSchema = z.object({
         source: z.enum(["olx.com.br", "webmotors.com.br", "mobiauto.com.br", "napista.com.br"]),
         url: z.string().url().max(2000),
         content: z.string().max(8_000_000),
+        // Busca troca ofertas; detalhe só enriquece as já salvas.
+        type: z.enum(["search", "detail"]).optional(),
       }),
     )
     .min(1)
     .max(12),
 });
+
+export type OfferDetail = {
+  description?: string;
+  photos?: string[];
+  year?: number;
+  version?: string;
+  city?: string;
+  state?: string;
+  color?: string;
+  fuel?: string;
+  gearbox?: string;
+  seller?: string;
+  features?: string[];
+};
+
+type Obj = Record<string, unknown>;
+const asObj = (value: unknown): Obj | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Obj) : null;
 
 function slug(value: string) {
   return value
@@ -38,6 +58,53 @@ function text(value: unknown): string {
   return "";
 }
 
+function cleanText(value: unknown): string | undefined {
+  const raw = text(value)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  return raw ? raw.slice(0, 4000) : undefined;
+}
+
+function httpUrls(values: unknown[]): string[] {
+  return values
+    .map((v) => text(asObj(v)?.contentUrl ?? asObj(v)?.url ?? v))
+    .filter((u) => u.startsWith("http"))
+    .slice(0, 12);
+}
+
+function jsonLdBlocks(html: string): unknown[] {
+  const blocks: unknown[] = [];
+  for (const match of html.matchAll(
+    /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi,
+  )) {
+    try {
+      const data: unknown = JSON.parse(match[1]);
+      if (Array.isArray(data)) blocks.push(...data);
+      else blocks.push(data);
+    } catch {
+      // HTML parcial não invalida os outros blocos.
+    }
+  }
+  return blocks;
+}
+
+function nextData(html: string): Obj | null {
+  const start = html.indexOf('id="__NEXT_DATA__"');
+  if (start < 0) return null;
+  const open = html.indexOf(">", start);
+  const close = html.indexOf("</script>", open);
+  if (open < 0 || close < 0) return null;
+  try {
+    return asObj(JSON.parse(html.slice(open + 1, close)));
+  } catch {
+    return null;
+  }
+}
+
 /** Resposta de /api/search/car capturada dentro da página do Webmotors. */
 export function parseWebmotorsApi(content: string): ScrapedAd[] {
   let data: unknown;
@@ -51,10 +118,11 @@ export function parseWebmotorsApi(content: string): ScrapedAd[] {
 
   const out: ScrapedAd[] = [];
   for (const item of results) {
-    const ad = item as Record<string, unknown>;
-    const spec = (ad.Specification ?? {}) as Record<string, unknown>;
+    const ad = asObj(item);
+    if (!ad) continue;
+    const spec = asObj(ad.Specification) ?? {};
     const uniqueId = num(ad.UniqueId);
-    const price = num((ad.Prices as Record<string, unknown> | undefined)?.Price);
+    const price = num(asObj(ad.Prices)?.Price);
     const make = text(spec.Make);
     const model = text(spec.Model);
     const version = text(spec.Version);
@@ -81,7 +149,7 @@ export function parseWebmotorsApi(content: string): ScrapedAd[] {
   return out;
 }
 
-/** Cards lidos do DOM da Mobiauto (SSR não entrega os anúncios). */
+/** Cards lidos do DOM da Mobiauto (formato antigo, mantido para compatibilidade). */
 export function parseMobiautoCards(content: string): ScrapedAd[] {
   let data: unknown;
   try {
@@ -91,7 +159,7 @@ export function parseMobiautoCards(content: string): ScrapedAd[] {
   }
   const ads = (Array.isArray(data) ? data : (data as { ads?: unknown[] })?.ads) ?? [];
   const out: ScrapedAd[] = [];
-  for (const item of ads as Record<string, unknown>[]) {
+  for (const item of ads as Obj[]) {
     const title = String(item.title ?? "").trim();
     const price = num(item.price);
     const url = String(item.url ?? "");
@@ -114,13 +182,161 @@ export function parseMobiautoCards(content: string): ScrapedAd[] {
   return out;
 }
 
+const mobiautoPhoto = (id: unknown) =>
+  `https://image1.mobiauto.com.br/images/api/images/v1.0/${String(id ?? "")}/transform/fl_progressive,f_webp,q_70,w_800`;
+
+/** HTML bruto da busca da Mobiauto: __NEXT_DATA__ já traz os 24 anúncios. */
+export function parseMobiautoNext(content: string): ScrapedAd[] {
+  const props = asObj(asObj(nextData(content)?.props)?.pageProps);
+  const results = asObj(props?.deals)?.results;
+  if (!Array.isArray(results)) return [];
+
+  const hrefs = new Map<string, string>();
+  for (const match of content.matchAll(/href="([^"]*\/detalhes\/(\d+)[^"]*)"/g)) {
+    hrefs.set(match[2], match[1].replace(/&amp;/g, "&"));
+    }
+  const out: ScrapedAd[] = [];
+  for (const item of results) {
+    const ad = asObj(item);
+    if (!ad) continue;
+    const trim = asObj(ad.trim) ?? {};
+    const dealer = asObj(ad.dealer) ?? {};
+    const location = asObj(dealer.location) ?? {};
+    const make = text(asObj(trim.make)?.name);
+    const model = text(asObj(trim.model)?.name);
+    const version = text(trim.name);
+    const year = num(trim.productionYear) ?? num(asObj(trim.model)?.year);
+    const price = num(ad.price);
+    const km = num(ad.km);
+    if (!price || !model) continue;
+
+    const title = `${[make, model, version].filter(Boolean).join(" ")} ${year ?? ""}`.trim();
+    const id = String(ad.id ?? "");
+    const url =
+      hrefs.get(id) ??
+      `https://www.mobiauto.com.br/comprar/carros/brasil/${slug(make)}/${slug(model)}/${year ?? ""}/${slug(version)}/detalhes/${id}`;
+    const photos = Array.isArray(ad.images)
+      ? ad.images
+          .map((image) => asObj(image) ?? {})
+          .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0))
+          .map((image) => mobiautoPhoto(image.imageId))
+      : [];
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url,
+      source: "mobiauto.com.br",
+      mileageKm: km ? Math.round(km) : null,
+      condition: priceCondition(title, "usado", km ? Math.round(km) : null),
+      auction: isAuction(title),
+      promotion: text(ad.priceTag) === "GOOD_PRICE" || isPromotion(title),
+      year: year ?? null,
+      photos: photos.length ? photos.slice(0, 12) : undefined,
+      version: version || undefined,
+      city: text(location.city) || undefined,
+      state: text(location.state) || undefined,
+      fuel: text(asObj(trim.fuel)?.name) || undefined,
+      gearbox: text(asObj(trim.transmission)?.name) || undefined,
+      seller: text(dealer.name) || undefined,
+    });
+  }
+  return out;
+}
+
+/** JSON-LD do anúncio da OLX: descrição, galeria e vendedor no HTML bruto. */
+export function parseOlxDetail(content: string): OfferDetail | null {
+  for (const block of jsonLdBlocks(content)) {
+    const offer = asObj(asObj(block)?.makesOffer);
+    const car = asObj(offer?.itemOffered);
+    if (!car || text(car["@type"]) !== "Car") continue;
+    const images = Array.isArray(car.image) ? car.image : [];
+    return {
+      description: cleanText(car.description),
+      photos: httpUrls(images),
+      seller: text(asObj(block)?.name) || undefined,
+    };
+  }
+  return null;
+}
+
+/** __NEXT_DATA__ da página de detalhe da Mobiauto. */
+export function parseMobiautoDetail(content: string): OfferDetail | null {
+  const props = asObj(asObj(nextData(content)?.props)?.pageProps);
+  const deal = asObj(props?.deal);
+  if (!deal || !num(deal.price)) return null;
+  const images = Array.isArray(props?.images) ? props.images : Array.isArray(deal.images) ? deal.images : [];
+  const photos = images
+    .map((image) => asObj(image)?.imageSrc ?? mobiautoPhoto(asObj(image)?.imageId))
+    .filter((u) => String(u).startsWith("http"))
+    .map(String);
+  const features = asObj(deal.features);
+  const names = features
+    ? Object.values(features)
+        .flatMap((list) => (Array.isArray(list) ? list : []))
+        .map((feature) => text(asObj(feature)?.name))
+        .filter(Boolean)
+    : [];
+  const detail: OfferDetail = {
+    description: cleanText(deal.comments),
+    photos: photos.slice(0, 12),
+    version: text(deal.trimName) || undefined,
+    city: text(deal.dealerCity) || undefined,
+    state: text(deal.dealerState) || undefined,
+    color: text(deal.colorName) || undefined,
+    fuel: text(deal.fuelName) || undefined,
+    gearbox: text(deal.transmissionName) || undefined,
+    seller: text(deal.dealerName) || undefined,
+    features: names.slice(0, 40),
+  };
+  const year = num(deal.modelYear);
+  if (year) detail.year = year;
+  return detail;
+}
+
+/** Webmotors é best-effort: quando o anti-bot deixa passar, usa o JSON-LD. */
+export function parseWebmotorsDetail(content: string): OfferDetail | null {
+  for (const block of jsonLdBlocks(content)) {
+    const root = asObj(block);
+    const car = asObj(root?.itemOffered) ?? (text(root?.["@type"]) === "Car" ? root : null);
+    if (!car) continue;
+    return {
+      description: cleanText(car.description),
+      photos: httpUrls(Array.isArray(car.image) ? car.image : []),
+      seller: text(root?.seller && asObj(root.seller)?.name) || undefined,
+    };
+  }
+  return null;
+}
+
 export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]) {
   const ads: ScrapedAd[] = [];
   for (const page of pages) {
+    if (page.type === "detail") continue;
     if (page.source === "olx.com.br") ads.push(...parseOlxCards(page.content));
     else if (page.source === "webmotors.com.br") ads.push(...parseWebmotorsApi(page.content));
-    else if (page.source === "mobiauto.com.br") ads.push(...parseMobiautoCards(page.content));
-    else ads.push(...parseNapistaItems(page.content));
+    else if (page.source === "mobiauto.com.br") {
+      const next = parseMobiautoNext(page.content);
+      ads.push(...(next.length ? next : parseMobiautoCards(page.content)));
+    } else ads.push(...parseNapistaItems(page.content));
   }
-  return { ads, sources: [...new Set(pages.map((p) => p.source))] };
+  return { ads, sources: [...new Set(pages.filter((p) => p.type !== "detail").map((p) => p.source))] };
+}
+
+export function parseDetailPages(pages: z.infer<typeof ingestSchema>["pages"]) {
+  const out: { url: string; source: string; detail: OfferDetail }[] = [];
+  for (const page of pages) {
+    if (page.type !== "detail") continue;
+    const detail =
+      page.source === "olx.com.br"
+        ? parseOlxDetail(page.content)
+        : page.source === "mobiauto.com.br"
+          ? parseMobiautoDetail(page.content)
+          : page.source === "webmotors.com.br"
+            ? parseWebmotorsDetail(page.content)
+            : null;
+    if (detail && Object.values(detail).some(Boolean)) {
+      out.push({ url: page.url, source: page.source, detail });
+    }
+  }
+  return out;
 }

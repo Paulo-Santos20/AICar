@@ -14,7 +14,18 @@ import {
   type CarCondition,
 } from "./pure.ts";
 
-export type ScrapedAd = {
+export type OfferExtras = {
+  version?: string;
+  city?: string;
+  state?: string;
+  color?: string;
+  fuel?: string;
+  gearbox?: string;
+  seller?: string;
+  features?: string[];
+};
+
+export type ScrapedAd = OfferExtras & {
   title: string;
   price: number;
   url: string;
@@ -24,6 +35,8 @@ export type ScrapedAd = {
   auction: boolean;
   promotion: boolean;
   year: number | null;
+  photos?: string[];
+  description?: string;
 };
 
 /**
@@ -57,6 +70,9 @@ export function parseOlxCards(html: string): ScrapedAd[] {
     const km = kmText ? Number(kmText.replace(/\./g, "")) : null;
     const mileageKm = km != null && Number.isFinite(km) ? km : null;
     const text = `${title}${mileageKm != null ? ` ${mileageKm} km` : ""}`;
+    const photo = chunk
+      .slice(0, 30000)
+      .match(/https:\/\/img\.olx\.com\.br\/[^"\s]+\.(?:webp|jpg|jpeg)/)?.[0];
     out.push({
       title: title.slice(0, 180),
       price,
@@ -68,6 +84,7 @@ export function parseOlxCards(html: string): ScrapedAd[] {
       // "Reduziu o preço" aparece no card, fora do título.
       promotion: isPromotion(chunk.slice(0, 2500)),
       year: adYear(title),
+      photos: photo ? [photo] : undefined,
     });
   }
   return out;

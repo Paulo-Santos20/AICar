@@ -1,4 +1,4 @@
-import { applyCollectedPages, collectorAuthorized, ingestSchema } from "@/lib/collect";
+import { applyCollectedPages, applyDetailPages, collectorAuthorized, ingestSchema } from "@/lib/collect";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -13,8 +13,17 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return Response.json({ error: "Payload inválido" }, { status: 400 });
   }
+  const { analysisId, pages } = parsed.data;
+  const types = new Set(pages.map((page) => page.type ?? "search"));
+  if (types.size > 1) {
+    return Response.json({ error: "Busca e detalhe não podem vir juntos" }, { status: 400 });
+  }
   try {
-    return Response.json(await applyCollectedPages(parsed.data.analysisId, parsed.data.pages));
+    const result =
+      types.has("detail")
+        ? await applyDetailPages(analysisId, pages)
+        : await applyCollectedPages(analysisId, pages);
+    return Response.json(result);
   } catch (err) {
     return Response.json({ error: (err as Error).message.slice(0, 300) }, { status: 500 });
   }

@@ -1,5 +1,5 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- globals are loaded via importScripts/executeScript */
-/** URLs de busca e extração no DOM — o parse final acontece no servidor. */
+/* eslint-disable @typescript-eslint/no-unused-vars -- globais carregados por importScripts */
+/** URLs de busca — o parse do HTML bruto acontece no servidor. */
 const DEFAULT_BASE = "https://aicar-alpha.vercel.app";
 
 function slug(value) {
@@ -20,26 +20,10 @@ function searchUrls(car) {
   };
 }
 
-/** Executado dentro da aba da Mobiauto (os cards vêm por JavaScript). */
-function mobiautoExtract() {
-  const ads = [];
-  for (const a of document.querySelectorAll('a[href*="/detalhes/"]')) {
-    const text = (a.innerText || "").replace(/\s+/g, " ").trim();
-    const priceText = text.match(/R\$\s*([\d.]+)/);
-    const href = a.getAttribute("href");
-    if (!priceText || !href) continue;
-    const price = Number(priceText[1].replace(/\./g, "").replace(",", ""));
-    if (!Number.isFinite(price) || price <= 0) continue;
-    const km = text.match(/([\d.]+)\s*km/i);
-    const year = text.match(/\b(?:19|20)\d{2}\b/);
-    ads.push({
-      title: text.slice(0, 180),
-      price,
-      url: new URL(href, location.href).href,
-      mileageKm: km ? Number(km[1].replace(/\./g, "")) : null,
-      year: year ? Number(year[0]) : null,
-      promotion: /bom pre[cç]o|super pre[cç]o|promo/i.test(text),
-    });
-  }
-  return ads;
+function sourceOf(url) {
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  if (host.endsWith("olx.com.br")) return "olx.com.br";
+  if (host.endsWith("webmotors.com.br")) return "webmotors.com.br";
+  if (host.endsWith("mobiauto.com.br")) return "mobiauto.com.br";
+  return "napista.com.br";
 }

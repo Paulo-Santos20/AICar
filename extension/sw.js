@@ -3,6 +3,7 @@ importScripts("sources.js");
 const ALARM = "carai-coleta";
 const BATCH = 3;
 const LOCK_MS = 50 * 60 * 1000;
+const DETAIL_LIMIT = 6;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -35,47 +36,46 @@ async function collectWebmotors(searchUrl) {
   return fetchText(`https://www.webmotors.com.br/api/search/car?url=${encodeURIComponent(searchUrl)}`, 3);
 }
 
-function waitForTab(tabId, timeoutMs = 20000) {
-  return new Promise((resolve, reject) => {
-    const done = (ok) => {
-      chrome.tabs.onUpdated.removeListener(onUpdate);
-      clearTimeout(timer);
-      if (ok) resolve();
-      else reject(new Error("timeout na aba da Mobiauto"));
-    };
-    const onUpdate = (id, info) => {
-      if (id === tabId && info.status === "complete") done(true);
-    };
-    const timer = setTimeout(() => done(false), timeoutMs);
-    chrome.tabs.onUpdated.addListener(onUpdate);
+async function ingest(base, headers, analysisId, pages) {
+  const response = await fetch(`${base}/api/collect/ingest`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ analysisId, pages }),
   });
+  if (!response.ok) throw new Error(`ingest ${analysisId}: HTTP ${response.status}`);
+  return response.json();
 }
 
-async function collectMobiauto(url) {
-  const tab = await chrome.tabs.create({ url, active: false });
-  try {
-    await waitForTab(tab.id);
-    await delay(2000);
-    const [result] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: mobiautoExtract,
-    });
-    return JSON.stringify({ ads: result?.result ?? [] });
-  } finally {
-    await chrome.tabs.remove(tab.id).catch(() => {});
+async function collectDetails(base, headers, analysisId, result) {
+  const pages = [];
+  for (const raw of (result.detailUrls || []).slice(0, DETAIL_LIMIT)) {
+    const url =
+      raw.includes("mobiauto.com.br") && !new URL(raw).search ? `${raw}?page=detail` : raw;
+    try {
+      const content = await fetchText(url, 1);
+      pages.push({ type: "detail", source: sourceOf(url), url, content });
+    } catch {
+      // Um anúncio indisponível não invalida os demais.
+    }
+    await delay(700);
   }
+  if (!pages.length) return 0;
+  const enriched = await ingest(base, headers, analysisId, pages);
+  return enriched.enriched || 0;
 }
 
 async function collectCar(car, base, headers) {
   const urls = searchUrls(car);
   const sources = await Promise.allSettled([
-    fetchText(urls.olx).then((content) => ({ source: "olx.com.br", url: urls.olx, content })),
+    fetchText(urls.olx).then((content) => ({ type: "search", source: "olx.com.br", url: urls.olx, content })),
     collectWebmotors(urls.webmotors).then((content) => ({
+      type: "search",
       source: "webmotors.com.br",
       url: urls.webmotors,
       content,
     })),
-    collectMobiauto(urls.mobiauto).then((content) => ({
+    fetchText(urls.mobiauto).then((content) => ({
+      type: "search",
       source: "mobiauto.com.br",
       url: urls.mobiauto,
       content,
@@ -84,14 +84,9 @@ async function collectCar(car, base, headers) {
 
   const pages = sources.filter((item) => item.status === "fulfilled").map((item) => item.value);
   if (!pages.length) throw new Error(`${car.model}: nenhuma fonte respondeu`);
-  const response = await fetch(`${base}/api/collect/ingest`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ analysisId: car.id, pages }),
-  });
-  if (!response.ok) throw new Error(`ingest ${car.id}: HTTP ${response.status}`);
-  const result = await response.json();
-  return `${car.model} ${car.year}: ${result.offers} ofertas (${pages.map((p) => p.source).join("/")})`;
+  const result = await ingest(base, headers, car.id, pages);
+  const details = await collectDetails(base, headers, car.id, result);
+  return `${car.model} ${car.year}: ${result.offers} ofertas${details ? ` · ${details} detalhes` : ""} (${pages.map((p) => p.source).join("/")})`;
 }
 
 async function run() {

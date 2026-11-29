@@ -66,7 +66,10 @@ tenta de novo até 3 vezes, a cada 10 min. Tentativas e erros aparecem em
 os cookies do Chrome, uma vez por hora, 3 carros por vez em rodízio. Ela não tem
 chave de API: envia HTML/JSON bruto para `/api/collect/ingest` com um
 `COLLECTOR_TOKEN` próprio. O token fica só no `chrome.storage.local`; veja
-`extension/README.md` para instalar.
+`extension/README.md` para instalar. Tudo corre em segundo plano, sem abrir abas:
+a busca e um detalhe de até 6 anúncios por carro entram no mesmo lote. Os detalhes
+(fotos, descrição, cidade, cor, câmbio e itens de série) alimentam `/consulta`,
+que mostra todos os anúncios salvos por loja com filtros e ordenação.
 
 ## Limites conhecidos
 

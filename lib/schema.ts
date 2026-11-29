@@ -35,6 +35,17 @@ export type Completeness = {
   missing: string[];
 };
 
+export type OfferDetails = {
+  version?: string;
+  city?: string;
+  state?: string;
+  color?: string;
+  fuel?: string;
+  gearbox?: string;
+  seller?: string;
+  features?: string[];
+};
+
 export const cars = pgTable(
   "cars",
   {
@@ -115,6 +126,10 @@ export const offers = pgTable("offers", {
   mileageBand: text("mileage_band"), // zero | baixa | media | alta
   auction: boolean("auction").notNull().default(false),
   promotion: boolean("promotion").notNull().default(false),
+  photos: jsonb("photos").$type<string[]>(),
+  description: text("description"),
+  year: integer("year"),
+  details: jsonb("details").$type<OfferDetails>(),
   capturedAt: timestamp("captured_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

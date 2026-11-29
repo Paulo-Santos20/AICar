@@ -80,6 +80,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/comparativo" className="hover:text-accent">
                 comparar
               </Link>
+              <Link href="/consulta" className="hover:text-accent">
+                consulta
+              </Link>
               <Link href="/acompanhamento" className="hover:text-accent">
                 execução
               </Link>
