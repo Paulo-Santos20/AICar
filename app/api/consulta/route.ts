@@ -13,6 +13,7 @@ export async function GET(request: Request) {
     car: params.get("car") ?? "",
     q: params.get("q") ?? "",
     source: params.get("source") ?? "",
+    seller: params.get("seller") ?? "",
     year: params.get("year") ?? "",
     maxPrice: params.get("maxPrice") ?? "",
     maxKm: params.get("maxKm") ?? "",

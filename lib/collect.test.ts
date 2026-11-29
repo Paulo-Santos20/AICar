@@ -22,6 +22,8 @@ import {
   parseCarroslojaDetail,
   parseLua4autoNext,
   parseLua4autoDetail,
+  parseLocalizaCards,
+  parseCarregadosCards,
 } from "./collectParsers.ts";
 import { isListingPage, parseOlxCards } from "./scrape.ts";
 
@@ -697,4 +699,118 @@ test("novas fontes são roteadas e não confundem listagem com anúncio", () => 
   assert.equal(isListingPage("https://seucarrope.com/estoque/?page=2"), true);
   assert.equal(isListingPage("https://seucarrope.com/estoque/prisma-2016-2017-157"), false);
   assert.equal(isListingPage("https://www.pbautomoveis.com.br/estoque/dolphin-2026-2027-1601"), false);
+});
+
+const localizaHtml = `<script type="application/ld+json">${JSON.stringify({
+  "@graph": [
+    {
+      "@type": "ItemList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: {
+            "@type": ["Product", "Car"],
+            name: "Volkswagen Polo Comfortline 1.0 12v Tsi Flex Automatico 2025",
+            description: "Volkswagen Polo Comfortline 1.0 12v Tsi Flex Automatico 2025, Cor Cinza Platinum com 35080 km, Gasolina/etanol, Automatico",
+            image: "https://cdn-site-seminovos.localiza.com/1-thumb.webp",
+            offers: { price: 97290, areaServed: { name: "Recife" }, url: "https://seminovos.localiza.com/detalhes-carro/volkswagen-polo-comfortline-491884" },
+          },
+        },
+      ],
+    },
+  ],
+})}</script>`;
+
+const localizaDetailHtml = `<script id="__NEXT_DATA__">${JSON.stringify({
+  props: {
+    pageProps: {
+      product: {
+        modelYear: 2025,
+        factoryYear: 2024,
+        photos: [{ url: "https://cdn-site-seminovos.localiza.com/1.jpg" }, { url: "https://cdn-site-seminovos.localiza.com/2.jpg" }],
+        model: { description: "Polo", doorsDescription: "4 portas" },
+        color: { description: "Cinza Platinum" },
+        vehicleTransmitionType: { description: "Automático" },
+        vehicleFuelType: { description: "Flex" },
+        store: { name: "Imbiribeira", city: { description: "RECIFE", state: { acronym: "PE" } } },
+        optionals: [{ description: "Ar-Condicionado" }],
+      },
+    },
+  },
+})}</script>`;
+
+const carregadosHtml = `<script type="application/ld+json">${JSON.stringify({
+  "@type": "ItemList",
+  itemListElement: [
+    {
+      "@type": "ListItem",
+      url: "https://carregados.com.br/carros/byd-dolphin-gs-2027-branco-0km-28902",
+      item: {
+        "@type": "Vehicle",
+        name: "BYD Dolphin Gs",
+        brand: "byd",
+        model: "dolphin",
+        vehicleModelDate: 2027,
+        offers: { price: 124990, url: "https://carregados.com.br/carros/byd-dolphin-gs-2027-branco-0km-28902" },
+        image: "https://imgproxy.carregados.com.br/1.webp",
+      },
+    },
+  ],
+})}</script>`;
+
+const carregadosDetailHtml = `<script type="application/ld+json">${JSON.stringify({
+  "@type": ["Product", "Car"],
+  name: "BYD Dolphin Gs 2027 à venda em Recife, Pernambuco (PE) — 0 km",
+  description: "BYD Dolphin Gs 2027 à venda em Recife, Pernambuco (PE). 0 km, Branco.",
+  model: "Dolphin",
+  color: "Branco",
+  vehicleModelDate: "2027",
+  image: ["https://imgproxy.carregados.com.br/1.webp", "https://imgproxy.carregados.com.br/2.webp"],
+  offers: { price: 124990, url: "https://carregados.com.br/carros/byd-dolphin-gs-2027-branco-0km-28902" },
+})}</script>`;
+
+test("Localiza: JSON-LD da busca e __NEXT_DATA__ do detalhe viram oferta completa", () => {
+  const [ad] = parseLocalizaCards(localizaHtml);
+  assert.equal(ad.source, "seminovos.localiza.com");
+  assert.equal(ad.price, 97290);
+  assert.equal(ad.year, 2025);
+  assert.equal(ad.mileageKm, 35080);
+  assert.equal(ad.city, "Recife");
+  assert.equal(ad.state, "PE");
+  assert.match(ad.title, /Polo Comfortline/);
+  assert.equal(ad.title.match(/2025/g)?.length, 1);
+
+  const detail = parseDetailPages([
+    { source: "seminovos.localiza.com", url: ad.url, content: localizaDetailHtml, type: "detail" },
+  ])[0]?.detail;
+  assert.equal(detail?.photoCount, 2);
+  assert.equal(detail?.year, 2025);
+  assert.equal(detail?.gearbox, "Automático");
+  assert.equal(detail?.state, "PE");
+  assert.match(detail?.features?.join() ?? "", /Ar-Condicionado/);
+});
+
+test("Carregados: JSON-LD da busca e do detalhe viram oferta de PE", () => {
+  const [ad] = parseCarregadosCards(carregadosHtml);
+  assert.equal(ad.source, "carregados.com.br");
+  assert.equal(ad.price, 124990);
+  assert.equal(ad.year, 2027);
+  assert.equal(ad.url, "https://carregados.com.br/carros/byd-dolphin-gs-2027-branco-0km-28902");
+  assert.match(ad.title, /BYD dolphin/i);
+
+  const detail = parseDetailPages([
+    { source: "carregados.com.br", url: ad.url, content: carregadosDetailHtml, type: "detail" },
+  ])[0]?.detail;
+  assert.equal(detail?.photoCount, 2);
+  assert.equal(detail?.city, "Recife");
+  assert.equal(detail?.state, "PE");
+  assert.equal(detail?.year, 2027);
+  assert.match(detail?.description ?? "", /0 km/);
+});
+
+test("Localiza e Carregados: listagens não viram anúncio", () => {
+  assert.equal(isListingPage("https://seminovos.localiza.com/carros/pe-recife?page=2"), true);
+  assert.equal(isListingPage("https://seminovos.localiza.com/detalhes-carro/volkswagen-polo-comfortline-491884"), false);
+  assert.equal(isListingPage("https://carregados.com.br/carros?estado=pernambuco+%28pe%29"), true);
+  assert.equal(isListingPage("https://carregados.com.br/carros/byd-dolphin-gs-2027-branco-0km-28902"), false);
 });

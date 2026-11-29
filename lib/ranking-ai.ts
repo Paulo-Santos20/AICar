@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "./db";
-import { gemini } from "./llm";
+import { gemini, groq, type LlmResult } from "./llm";
 import { batchWindow, cleanDetails, consumoLabel, desempenhoLabel, extractJson } from "./pure";
 import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts";
 import { clamp, CRITERIA, median } from "./ranking";
@@ -100,7 +100,18 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
   let model = "sem IA";
   const updates: Update[] = [];
   if (batch.length) {
-    const result = await gemini(rankingPrompt(payload), RANKING_UPDATE_SCHEMA, 6000);
+    const prompt = rankingPrompt(payload);
+    let result: LlmResult;
+    try {
+      result = await gemini(prompt, RANKING_UPDATE_SCHEMA, 6000);
+    } catch {
+      // Gemini em alta demanda (503) não pode travar o ranking: usa o Groq.
+      try {
+        result = await groq(prompt, 6000);
+      } catch {
+        throw new Error("IA indisponível no momento (Gemini e Groq). Tente novamente em instantes.");
+      }
+    }
     model = result.model;
     updates.push(...(extractJson<{ updates?: Update[] }>(result.text).updates ?? []));
   }

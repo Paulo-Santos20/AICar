@@ -54,6 +54,11 @@ function searchUrls(car) {
       (page) => `https://www.pbautomoveis.com.br/estoque/?page=${page}`,
     ),
     pernambucoautos: ["https://www.pernambucoautos.com.br/estoque/"],
+    // Localiza pagina o estoque de Recife; Carregados traz todos os elétricos de PE numa página.
+    "seminovos.localiza.com": [1, 2, 3].map(
+      (page) => `https://seminovos.localiza.com/carros/pe-recife?page=${page}`,
+    ),
+    "carregados.com.br": ["https://carregados.com.br/carros?estado=pernambuco+%28pe%29"],
   };
 }
 
@@ -71,5 +76,7 @@ function sourceOf(url) {
   if (host.endsWith("fdveiculos.com.br")) return "fdveiculos.com.br";
   if (host.endsWith("pbautomoveis.com.br")) return "pbautomoveis.com.br";
   if (host.endsWith("pernambucoautos.com.br")) return "pernambucoautos.com.br";
+  if (host.endsWith("seminovos.localiza.com")) return "seminovos.localiza.com";
+  if (host.endsWith("carregados.com.br")) return "carregados.com.br";
   return "napista.com.br";
 }

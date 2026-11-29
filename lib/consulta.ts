@@ -34,6 +34,7 @@ export type ConsultaFilters = {
   car?: string;
   q?: string;
   source?: string;
+  seller?: string;
   year?: string;
   maxPrice?: string;
   maxKm?: string;
@@ -66,6 +67,10 @@ function whereFilters(filters: ConsultaFilters): SQL[] {
   if (filters.source === "manual") conditions.push(eq(offers.kind, "manual"));
   else if (filters.source && filters.source !== "todas") {
     conditions.push(eq(offers.source, filters.source));
+  }
+
+  if (filters.seller) {
+    conditions.push(sql`btrim(${offers.details}->>'seller') = ${filters.seller}`);
   }
 
   const year = positive(filters.year);
@@ -141,7 +146,7 @@ export async function queryConsulta(
 
 /** Dados imutáveis da página: carros, anos, total salvo e último capturado. */
 export async function consultaMeta() {
-  const [saved, carRows, yearRows, extensionRows, sourceRows] = await Promise.all([
+  const [saved, carRows, yearRows, extensionRows, sourceRows, sellerRows] = await Promise.all([
     db()
       .select({
         total: sql<number>`count(*)::int`,
@@ -165,6 +170,15 @@ export async function consultaMeta() {
       .from(offers)
       .where(ne(offers.kind, "fipe"))
       .groupBy(offers.source)
+      .orderBy(desc(sql`count(*)`)),
+    db()
+      .select({
+        seller: sql<string>`btrim(${offers.details}->>'seller')`,
+        n: sql<number>`count(*)::int`,
+      })
+      .from(offers)
+      .where(and(ne(offers.kind, "fipe"), sql`nullif(btrim(${offers.details}->>'seller'), '') is not null`))
+      .groupBy(sql`btrim(${offers.details}->>'seller')`)
       .orderBy(desc(sql`count(*)`)),
   ]);
 
@@ -190,6 +204,9 @@ export async function consultaMeta() {
   const sources = sourceRows
     .filter((row) => Boolean(row.source))
     .map((row) => ({ key: row.source as string, label: row.source as string }));
+  const sellers = sellerRows
+    .filter((row) => Boolean(row.seller))
+    .map((row) => ({ key: row.seller, label: `${row.seller} · ${row.n}` }));
 
   return {
     saved: Number(saved[0]?.total ?? 0),
@@ -198,5 +215,6 @@ export async function consultaMeta() {
     years,
     collectCars,
     sources,
+    sellers,
   };
 }

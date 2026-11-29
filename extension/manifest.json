@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CARAÍ — coletor de preços",
-  "version": "1.0.3",
-  "description": "Varre 13 fontes de anúncios de PE com o IP do navegador e envia os preços ao CARAÍ.",
+  "version": "1.0.4",
+  "description": "Varre 15 fontes de anúncios de PE com o IP do navegador e envia os preços ao CARAÍ.",
   "permissions": ["alarms", "storage", "clipboardWrite"],
   "host_permissions": [
     "https://www.olx.com.br/*",
@@ -19,6 +19,8 @@
     "https://www.fdveiculos.com.br/*",
     "https://www.pbautomoveis.com.br/*",
     "https://www.pernambucoautos.com.br/*",
+    "https://seminovos.localiza.com/*",
+    "https://carregados.com.br/*",
     "https://aicar-alpha.vercel.app/*",
     "http://localhost:3000/*"
   ],

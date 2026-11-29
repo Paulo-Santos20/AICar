@@ -280,6 +280,7 @@ export function ConsultaBoard({
   years,
   collectCars,
   sources,
+  sellers,
 }: {
   initialRows: ConsultaRow[];
   total: number;
@@ -289,10 +290,12 @@ export function ConsultaBoard({
   years: number[];
   collectCars: { key: string; label: string }[];
   sources: { key: string; label: string }[];
+  sellers: { key: string; label: string }[];
 }) {
   const [carKey, setCarKey] = useState("");
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("todas");
+  const [seller, setSeller] = useState("");
   const [year, setYear] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [maxKm, setMaxKm] = useState("");
@@ -312,7 +315,7 @@ export function ConsultaBoard({
   const params = useCallback(
     (from: number) => {
       const search = new URLSearchParams();
-      const filters = { car: carKey, q: query, source, year, maxPrice, maxKm, sort };
+      const filters = { car: carKey, q: query, source, seller, year, maxPrice, maxKm, sort };
       for (const [key, value] of Object.entries(filters)) {
         if (value && value !== "todas") search.set(key, value);
       }
@@ -320,7 +323,7 @@ export function ConsultaBoard({
       search.set("limit", String(PAGE_SIZE));
       return search;
     },
-    [carKey, query, source, year, maxPrice, maxKm, sort],
+    [carKey, query, source, seller, year, maxPrice, maxKm, sort],
   );
 
   const load = useCallback(
@@ -498,7 +501,7 @@ export function ConsultaBoard({
             </select>
           </label>
           <div>
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">loja</span>
+            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">fonte</span>
             <div className="mt-2 flex flex-wrap gap-2">
               {[{ key: "todas", label: "todas" }, ...sources].map(({ key, label: text }) => (
                 <button
@@ -507,6 +510,34 @@ export function ConsultaBoard({
                   onClick={() => setSource(key)}
                   className={`border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] ${
                     source === key ? "border-accent bg-accent text-paper" : "border-rule text-ink-2"
+                  }`}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">
+              loja · {sellers.length} com anúncios
+            </span>
+            <div className="mt-2 flex max-h-56 flex-wrap gap-2 overflow-y-auto pr-1">
+              <button
+                type="button"
+                onClick={() => setSeller("")}
+                className={`border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] ${
+                  seller === "" ? "border-accent bg-accent text-paper" : "border-rule text-ink-2"
+                }`}
+              >
+                todas
+              </button>
+              {sellers.map(({ key, label: text }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSeller(seller === key ? "" : key)}
+                  className={`border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] ${
+                    seller === key ? "border-accent bg-accent text-paper" : "border-rule text-ink-2"
                   }`}
                 >
                   {text}

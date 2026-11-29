@@ -22,6 +22,8 @@ export const ingestSchema = z.object({
           "fdveiculos.com.br",
           "pbautomoveis.com.br",
           "pernambucoautos.com.br",
+          "seminovos.localiza.com",
+          "carregados.com.br",
         ]),
         url: z.string().url().max(2000),
         content: z.string().max(8_000_000),
@@ -1081,6 +1083,135 @@ export function parseLua4autoDetail(content: string, source: string): OfferDetai
   return detail;
 }
 
+/** Lista de anúncios em JSON-LD: um Product/Oferta por card, com link /detalhes-carro/. */
+export function parseLocalizaCards(content: string): ScrapedAd[] {
+  const out: ScrapedAd[] = [];
+  for (const block of jsonLdBlocks(content)) {
+    const nodes = [block, ...(Array.isArray(asObj(block)?.["@graph"]) ? (asObj(block)?.["@graph"] as unknown[]) : [])];
+    const list = nodes.map(asObj).find((node) => Array.isArray(node?.itemListElement));
+    if (!list) continue;
+    for (const entry of list.itemListElement as unknown[]) {
+      const item = asObj(asObj(entry)?.item) ?? {};
+      const offers = asObj(item.offers) ?? {};
+      const url = text(asObj(entry)?.url) || text(item.url) || text(offers.url);
+      if (!/^https:\/\/seminovos\.localiza\.com\/detalhes-carro\/[^/]+\/?$/.test(url)) continue;
+      const price = num(offers.price);
+      const name = text(item.name);
+      if (!price || !name) continue;
+      const description = text(item.description);
+      const bits = description.split(/,\s*/).map((part) => part.trim());
+      const year = yearPair(name);
+      const km = whole(bits.find((b) => /km$/i.test(b))?.match(/[\d.]+/)?.[0]);
+      const title = name.includes(String(year)) ? name : `${name} ${year ?? ""}`.trim();
+      out.push({
+        title: title.slice(0, 180),
+        price: Math.round(price),
+        url,
+        source: "seminovos.localiza.com",
+        mileageKm: km,
+        condition: priceCondition(title, "usado", km),
+        auction: isAuction(title),
+        promotion: isPromotion(title),
+        year,
+        photos: httpUrls([item.image]),
+        city: text(asObj(offers.areaServed)?.name) || undefined,
+        state: "PE",
+        color: bits.find((b) => /^cor\b/i.test(b))?.replace(/^cor\s+/i, "").replace(/\s+com\s+[\d.]+\s*km$/i, ""),
+        fuel: bits.find((b) => /^(?:gasolina|etanol|flex|el[eé]trico|h[ií]brido)/i.test(b)),
+        gearbox: bits.find((b) => /^(?:autom[áa]tico|manual)$/i.test(b)),
+      });
+    }
+  }
+  return out;
+}
+
+/** Detalhe da Localiza: __NEXT_DATA__.props.pageProps.product traz tudo. */
+export function parseLocalizaDetail(content: string): OfferDetail | null {
+  const product = asObj(asObj(asObj(asObj(nextData(content)?.props)?.pageProps)?.product));
+  if (!product) return null;
+  const photos = httpUrls(Array.isArray(product.photos) ? (product.photos as unknown[]) : []);
+  const features = Array.isArray(product.optionals)
+    ? (product.optionals as unknown[]).map((o) => text(asObj(o)?.description ?? o)).filter(Boolean).slice(0, 40)
+    : [];
+  const store = asObj(product.store) ?? {};
+  const city = asObj(store.city) ?? {};
+  return {
+    photos,
+    photoCount: photos.length,
+    year: num(product.modelYear) ?? num(product.factoryYear) ?? undefined,
+    version: text(asObj(product.model)?.description) || undefined,
+    city: text(city.description) || undefined,
+    state: text(asObj(city.state)?.acronym) || "PE",
+    color: text(asObj(product.color)?.description) || undefined,
+    fuel: text(asObj(product.vehicleFuelType)?.description) || undefined,
+    gearbox: text(asObj(product.vehicleTransmitionType)?.description) || undefined,
+    seller: text(store.name) || undefined,
+    doors: text(asObj(product.model)?.doorsDescription)?.match(/\d+/)?.[0],
+    plateEnd: text(product.plate).match(/\d+$/)?.[0],
+    features: features.length ? features : undefined,
+  };
+}
+
+/** Carregados: ItemList de veículos elétricos, preço/foto/ano em JSON-LD. */
+export function parseCarregadosCards(content: string): ScrapedAd[] {
+  const out: ScrapedAd[] = [];
+  for (const block of jsonLdBlocks(content)) {
+    const list = [block].map(asObj).find((node) => Array.isArray(node?.itemListElement));
+    if (!list) continue;
+    for (const entry of list.itemListElement as unknown[]) {
+      const item = asObj(asObj(entry)?.item) ?? {};
+      const offers = asObj(item.offers) ?? {};
+      const url = text(asObj(entry)?.url) || text(offers.url);
+      if (!/^https:\/\/carregados\.com\.br\/carros\/[^/]+-\d+\/?$/.test(url)) continue;
+      const price = num(offers.price);
+      const model = text(item.model) || text(item.name);
+      if (!price || !model) continue;
+      const brand = text(item.brand) || text(asObj(item.brand)?.name);
+      const year = num(item.vehicleModelDate);
+      const km = whole(url.match(/-(\d+)km-\d+\/?$/)?.[1]);
+      const title = `${brand} ${model} ${year ?? ""}`.trim();
+      out.push({
+        title: title.slice(0, 180),
+        price: Math.round(price),
+        url,
+        source: "carregados.com.br",
+        mileageKm: km,
+        condition: priceCondition(title, km && km > 0 ? "usado" : "novo", km),
+        auction: isAuction(title),
+        promotion: isPromotion(title),
+        year,
+        photos: httpUrls([item.image]),
+        state: "PE",
+        fuel: /el[eé]trico|h[ií]brido/i.test(`${title} ${text(item.name)}`) ? "Elétrico" : undefined,
+      });
+    }
+  }
+  return out;
+}
+
+/** Detalhe da Carregados: Product/Car em JSON-LD com galeria e descrição. */
+export function parseCarregadosDetail(content: string): OfferDetail | null {
+  const product = jsonLdBlocks(content)
+    .map(asObj)
+    .find((node) => node && /Car|Product/.test(String(node["@type"])) && node.offers);
+  if (!product) return null;
+  const photos = httpUrls(Array.isArray(product.image) ? product.image : [product.image]);
+  if (!photos.length) return null;
+  const name = text(product.name);
+  const description = text(product.description);
+  return {
+    photos,
+    photoCount: photos.length,
+    description: description || undefined,
+    year: num(product.vehicleModelDate) ?? undefined,
+    version: text(product.model) || undefined,
+    color: text(product.color) || undefined,
+    city: name.match(/em\s+([^,]+),/i)?.[1]?.trim(),
+    state: name.match(/\(([A-Z]{2})\)/)?.[1] ?? "PE",
+    fuel: /el[eé]trico|h[ií]brido/i.test(`${name} ${description}`) ? "Elétrico" : undefined,
+  };
+}
+
 export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]) {
   const ads: ScrapedAd[] = [];
   for (const page of pages) {
@@ -1099,6 +1230,8 @@ export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]
     else if (page.source === "fdveiculos.com.br") ads.push(...parseLua4autoNext(page.content, page.source));
     else if (page.source === "pbautomoveis.com.br") ads.push(...parseLua4autoNext(page.content, page.source));
     else if (page.source === "pernambucoautos.com.br") ads.push(...parseLua4autoNext(page.content, page.source));
+    else if (page.source === "seminovos.localiza.com") ads.push(...parseLocalizaCards(page.content));
+    else if (page.source === "carregados.com.br") ads.push(...parseCarregadosCards(page.content));
     else ads.push(...parseNapistaItems(page.content));
   }
   return { ads, sources: [...new Set(pages.filter((p) => p.type !== "detail").map((p) => p.source))] };
@@ -1128,7 +1261,11 @@ export function parseDetailPages(pages: z.infer<typeof ingestSchema>["pages"]) {
                         page.source === "pbautomoveis.com.br" ||
                         page.source === "pernambucoautos.com.br"
                       ? parseLua4autoDetail(page.content, page.source)
-                      : parseNapistaDetail(page.content);
+                      : page.source === "seminovos.localiza.com"
+                         ? parseLocalizaDetail(page.content)
+                         : page.source === "carregados.com.br"
+                           ? parseCarregadosDetail(page.content)
+                           : parseNapistaDetail(page.content);
     if (detail && Object.values(detail).some(Boolean)) {
       out.push({ url: page.url, source: page.source, detail });
     }

@@ -20,6 +20,7 @@ export default async function ConsultaPage() {
       years={meta.years}
       collectCars={meta.collectCars}
       sources={meta.sources}
+      sellers={meta.sellers}
     />
   );
 }

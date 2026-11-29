@@ -36,6 +36,8 @@ const MAX_PER_SOURCE: Record<string, number> = {
   "fdveiculos.com.br": 4,
   "pbautomoveis.com.br": 4,
   "pernambucoautos.com.br": 4,
+  "seminovos.localiza.com": 10,
+  "carregados.com.br": 8,
 };
 
 export const DETAIL_SOURCES = [
@@ -51,6 +53,8 @@ export const DETAIL_SOURCES = [
   "fdveiculos.com.br",
   "pbautomoveis.com.br",
   "pernambucoautos.com.br",
+  "seminovos.localiza.com",
+  "carregados.com.br",
 ];
 
 /** Fontes que a extensão varre: nada de Chaves na Mão, Comprecar ou tabelas. */
@@ -174,6 +178,8 @@ export async function applyCollectedPages(
     "fdveiculos.com.br": 2,
     "pbautomoveis.com.br": 2,
     "pernambucoautos.com.br": 2,
+    "seminovos.localiza.com": 3,
+    "carregados.com.br": 3,
   };
   const detailUrls: string[] = [];
   for (const offer of fresh) {

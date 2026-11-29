@@ -185,7 +185,7 @@ export async function gemini(
   return { ...value, model, slot: slot.slot, label: slot.label, attempts };
 }
 
-export async function groq(prompt: string): Promise<LlmResult> {
+export async function groq(prompt: string, maxTokens = 4096): Promise<LlmResult> {
   const model = process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
   const { value, slot, attempts } = await withKeys("groq", async (s) => {
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -194,7 +194,7 @@ export async function groq(prompt: string): Promise<LlmResult> {
       body: JSON.stringify({
         model,
         temperature: 0.1,
-        max_tokens: 4096,
+        max_tokens: maxTokens,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: "Você responde apenas JSON válido, sem markdown." },

@@ -216,6 +216,8 @@ export function isListingPage(value: string | null): boolean {
   if (host.endsWith("lugardecomprarcarro.com.br")) return !/^\/veiculos\/\d+-/.test(path);
   if (host.endsWith("autoparvi.com.br")) return !path.startsWith("/comprar/");
   if (host.endsWith("carrosloja.com.br")) return !path.startsWith("/veiculo/");
+  if (host.endsWith("seminovos.localiza.com")) return !/^\/detalhes-carro\/[^/]+\/?$/.test(path);
+  if (host.endsWith("carregados.com.br")) return !/^\/carros\/[^/]+-\d+\/?$/.test(path);
   if (
     host.endsWith("seucarrope.com") ||
     host.endsWith("fdveiculos.com.br") ||
