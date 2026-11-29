@@ -376,7 +376,7 @@ export function cleanDetails(input: unknown): CarDetails | null {
   const perf = {
     motor: detailText(p.motor, 80),
     potencia: perfFonte ? detailNumber(p.potencia, 1500) : null,
-    // Ficha brasileira costuma publicar kgf·m; canonicalizar para Nm.
+    // ponytail: <100 assume kgf·m; ficha com Nm abaixo disso exigiria unidade explícita na fonte.
     torque:
       perfFonte && torque != null && torque > 0 && torque < 100
         ? Math.round(torque * 9.80665 * 10) / 10
