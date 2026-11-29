@@ -7,7 +7,7 @@ async function refresh() {
   const { token, baseUrl } = await chrome.storage.local.get(["token", "baseUrl"]);
   if (document.activeElement !== $("token")) $("token").value = token || "";
   if (document.activeElement !== $("baseUrl")) $("baseUrl").value = baseUrl || "";
-  $("status").textContent = `Configurado: ${status.configured ? "sim" : "não"} · Última coleta: ${when(status.lastRun)} · Próxima: ${when(status.nextRun)}`;
+  $("status").textContent = `Configurado: ${status.configured ? "sim" : "não"} · Última coleta: ${when(status.lastRun)} · Próxima: ${when(status.nextRun)}${status.sweeping ? " · Varrendo fotos a cada 1 min" : ""}`;
   $("log").innerHTML = status.log
     .map((entry) => `<li>${when(new Date(entry.at).getTime())} — ${entry.message.replace(/[<>&]/g, "")}</li>`)
     .join("");
@@ -29,11 +29,11 @@ $("runNow").addEventListener("click", async () => {
 });
 
 $("sweepNow").addEventListener("click", async () => {
-  message("Varrendo fotos…");
+  message("Iniciando varredura…");
   const result = await chrome.runtime.sendMessage({ type: "sweepNow" });
   message(
     result.error ||
-      `${result.enriched || 0} foto(s) em ${result.batches || 0} lote(s) · ${result.pending || 0} pendente(s)`,
+      `Varredura ativa: ${result.enriched || 0} enriquecido(s) agora · ${result.pending || 0} pendente(s). Acompanhe o log.`,
   );
   refresh();
 });

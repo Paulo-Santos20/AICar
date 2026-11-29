@@ -1,11 +1,14 @@
 importScripts("sources.js");
 
 const ALARM = "carai-coleta";
+const SWEEP_ALARM = "carai-fotos";
 const BATCH = 4;
 const LOCK_MS = 15 * 60 * 1000;
 const SOURCE_COOLDOWN_MS = 30 * 60 * 1000;
 const DETAIL_LIMIT = 6;
-const BACKFILL_BATCHES = 8;
+const BACKFILL_BATCHES = 1;
+const GROUPS_PER_TICK = 2;
+const MAX_STALLED = 3;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -96,7 +99,7 @@ async function backfillPhotos(base, headers) {
     if (!groups.length) break;
 
     let batchEnriched = 0;
-    for (const group of groups) {
+    for (const group of groups.slice(0, GROUPS_PER_TICK)) {
       const pages = [];
       for (const { url, source } of group.urls || []) {
         try {
@@ -124,12 +127,42 @@ async function backfillPhotos(base, headers) {
   return { enriched, batches, pending };
 }
 
-async function sweepPhotos(base, headers) {
-  const result = await backfillPhotos(base, headers);
+async function stopSweep(reason) {
+  await chrome.alarms.clear(SWEEP_ALARM);
+  await chrome.storage.local.set({ sweeping: false, sweepStalled: 0 });
+  await log(`fotos: varredura ${reason}`);
+}
+
+/** Um tick processa poucos grupos: o service worker não aguenta um loop longo. */
+async function sweepTick(base, headers) {
+  let result;
+  try {
+    result = await backfillPhotos(base, headers);
+  } catch (error) {
+    await log(`fotos: ${error.message}`);
+    await stopSweep("interrompida por erro");
+    return { enriched: 0, batches: 0, pending: 0 };
+  }
+  const { sweepStalled = 0 } = await chrome.storage.local.get("sweepStalled");
+  const stalled = result.enriched ? 0 : sweepStalled + 1;
+  await chrome.storage.local.set({ sweepStalled: stalled });
   await log(
     `fotos: ${result.enriched} anúncio(s) em ${result.batches} lote(s) · ${result.pending} pendente(s)`,
   );
+  if (!result.pending) await stopSweep("concluída");
+  else if (stalled >= MAX_STALLED) await stopSweep("pausada sem progresso");
   return result;
+}
+
+async function startSweep(state) {
+  await chrome.storage.local.set({ sweeping: true, sweepStalled: 0 });
+  await chrome.alarms.create(SWEEP_ALARM, { periodInMinutes: 1 });
+  const base = (state.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
+  const headers = {
+    Authorization: `Bearer ${state.token}`,
+    "Content-Type": "application/json",
+  };
+  return sweepTick(base, headers);
 }
 
 async function collectCar(car, base, headers) {
@@ -194,10 +227,13 @@ async function run() {
   }
   await chrome.storage.local.set({ cursor: (cursor + batch.length) % cars.length });
   let photos = { enriched: 0, batches: 0, pending: 0 };
-  try {
-    photos = await sweepPhotos(base, headers);
-  } catch (error) {
-    await log(`fotos: ${error.message}`);
+  const { sweeping } = await chrome.storage.local.get("sweeping");
+  if (!sweeping) {
+    try {
+      photos = await sweepTick(base, headers);
+    } catch (error) {
+      await log(`fotos: ${error.message}`);
+    }
   }
   await log(`${messages.join(" · ")}${photos.pending ? ` · ${photos.pending} anúncio(s) aguardando fotos` : ""}`);
   return { messages, photos: photos.enriched, pending: photos.pending };
@@ -209,6 +245,26 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) run().catch((error) => log(error.message));
+  if (alarm.name === SWEEP_ALARM) {
+    chrome.storage.local
+      .get(["token", "baseUrl", "sweeping"])
+      .then((state) => {
+        if (!state.sweeping || !state.token) return stopSweep("cancelada");
+        const base = (state.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
+        const headers = {
+          Authorization: `Bearer ${state.token}`,
+          "Content-Type": "application/json",
+        };
+        return sweepTick(base, headers);
+      })
+      .catch((error) => log(error.message));
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.storage.local.get("sweeping").then(({ sweeping }) => {
+    if (sweeping) chrome.alarms.create(SWEEP_ALARM, { periodInMinutes: 1 });
+  });
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
@@ -223,12 +279,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
       .get(["token", "baseUrl"])
       .then(async (state) => {
         if (!state.token) throw new Error("token não configurado");
-        const base = (state.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
-        const headers = {
-          Authorization: `Bearer ${state.token}`,
-          "Content-Type": "application/json",
-        };
-        return sweepPhotos(base, headers);
+        return startSweep(state);
       })
       .then((result) => reply({ ok: true, ...result }))
       .catch((error) => reply({ ok: false, error: error.message }));
@@ -237,13 +288,14 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (message?.type === "status") {
     Promise.all([
       chrome.alarms.get(ALARM),
-      chrome.storage.local.get(["token", "baseUrl", "lastRun", "log"]),
+      chrome.storage.local.get(["token", "baseUrl", "lastRun", "log", "sweeping"]),
     ]).then(([alarm, state]) =>
       reply({
         baseUrl: state.baseUrl || DEFAULT_BASE,
         configured: Boolean(state.token),
         lastRun: state.lastRun ?? null,
         nextRun: alarm?.scheduledTime ?? null,
+        sweeping: Boolean(state.sweeping),
         log: state.log ?? [],
       }),
     );
