@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { buildCarPayloads, type PickedCar } from "@/lib/pure";
 
 type Opt = { codigo: string; nome: string };
-type ModelOpt = Opt & { yearCode: string; yearName: string };
 type Analyzed = { brand: string; model: string; year: number };
 type Picked = PickedCar;
 type Step = { key: string; label: string; status: string; detail?: string };
@@ -17,7 +16,6 @@ type StreamEvent =
   | { type: "error"; message: string; carIndex?: number };
 
 const MAX_CARS = 3;
-const YEARS = Array.from({ length: 47 }, (_, i) => String(new Date().getFullYear() - i));
 
 const STEP_LABEL: Record<string, string> = {
   fipe: "FIPE · referência",
@@ -40,9 +38,10 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<Opt[] | null>(null);
-  const [models, setModels] = useState<ModelOpt[]>([]);
+  const [models, setModels] = useState<Opt[]>([]);
+  const [years, setYears] = useState<Opt[]>([]);
   const [brand, setBrand] = useState("");
-  const [modelCode, setModelCode] = useState("");
+  const [model, setModel] = useState("");
   const [modelText, setModelText] = useState("");
   const [year, setYear] = useState("");
   const [picked, setPicked] = useState<Picked[]>([]);
@@ -55,7 +54,8 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   function reset() {
     setBrand("");
     setModels([]);
-    setModelCode("");
+    setYears([]);
+    setModel("");
     setModelText("");
     setYear("");
     setPicked([]);
@@ -76,54 +76,48 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
   const brandOpt = brands?.find((b) => b.codigo === brand);
   const available = models.filter(
     (m) =>
-      !picked.some(
-        (p) => p.modelCode === m.codigo && p.yearCode.split("-")[0] === year,
-      ) &&
-      !analyzed.some(
-        (a) => key(a.brand, a.model) === key(brandOpt?.nome ?? "", m.nome) && a.year === Number(year),
-      ),
+      !picked.some((p) => p.brandCode === brand && p.modelCode === m.codigo) &&
+      !analyzed.some((a) => key(a.brand, a.model) === key(brandOpt?.nome ?? "", m.nome)),
   );
 
-  function pickBrand(code: string) {
+  async function pickBrand(code: string) {
     setBrand(code);
     setModels([]);
-    setModelCode("");
+    setYears([]);
+    setModel("");
     setModelText("");
     setYear("");
+    if (!code) return;
+    try {
+      const data = await fetch(`/api/fipe?kind=models&brand=${code}`).then((r) => r.json());
+      setModels(data);
+    } catch {
+      setError("Não consegui carregar os modelos");
+    }
   }
 
-  // Modelo vem por último: só aparecem versões que existem no ano escolhido.
-  useEffect(() => {
-    if (!open || !brand || !year || modelText.trim().length < 2) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      fetch(
-        `/api/fipe?kind=models-by-year&brand=${brand}&year=${year}&q=${encodeURIComponent(modelText)}`,
-        { signal: controller.signal },
-      )
-        .then((r) => {
-          if (!r.ok) throw new Error("FIPE indisponível agora");
-          return r.json();
-        })
-        .then((data: ModelOpt[]) => {
-          setModels(Array.isArray(data) ? data : []);
-          setError(null);
-        })
-        .catch((err: Error) => {
-          setModels([]);
-          if (err.name !== "AbortError") setError("FIPE indisponível agora; tente de novo");
-        });
-    }, 300);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [open, brand, year, modelText]);
+  /** Só carrega os anos quando o texto bate exatamente com um modelo disponível. */
+  async function resolveModel(text: string) {
+    const found = available.find((m) => m.nome === text);
+    setModel(found?.codigo ?? "");
+    setYears([]);
+    setYear("");
+    if (!found || !brand) return;
+    try {
+      const data = await fetch(`/api/fipe?kind=years&brand=${brand}&model=${found.codigo}`).then(
+        (r) => r.json(),
+      );
+      setYears(data);
+    } catch {
+      setError("Não consegui carregar os anos");
+    }
+  }
 
   function addCar() {
-    const modelOpt = available.find((m) => m.nome === modelText.trim());
-    if (!brandOpt || !modelOpt || !year) {
-      setError("Escolha marca, ano e um modelo da lista");
+    const yearOpt = years.find((y) => y.codigo === year);
+    const modelOpt = available.find((m) => m.codigo === model);
+    if (!brandOpt || !modelOpt || !yearOpt) {
+      setError("Digite um modelo da lista e escolha o ano");
       return;
     }
     if (picked.length >= MAX_CARS) {
@@ -137,13 +131,14 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
         brandName: brandOpt.nome,
         modelCode: modelOpt.codigo,
         modelName: modelOpt.nome,
-        yearCode: modelOpt.yearCode,
-        yearName: modelOpt.yearName,
+        yearCode: yearOpt.codigo,
+        yearName: yearOpt.nome,
       },
     ]);
-    setModelCode("");
+    setModel("");
     setModelText("");
-    setModels([]);
+    setYears([]);
+    setYear("");
     setError(null);
   }
 
@@ -261,23 +256,42 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
 
             <label className="block">
               <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+                modelo
+              </span>
+              <input
+                className="field"
+                list="carai-modelos"
+                autoComplete="off"
+                value={modelText}
+                disabled={!available.length}
+                placeholder={available.length ? "digite para filtrar…" : "escolha a marca primeiro"}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  setModelText(text);
+                  void resolveModel(text);
+                }}
+              />
+              <datalist id="carai-modelos">
+                {available.map((m) => (
+                  <option key={m.codigo} value={m.nome} />
+                ))}
+              </datalist>
+            </label>
+
+            <label className="block">
+              <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
                 ano
               </span>
               <select
                 className="field"
                 value={year}
-                disabled={!brand}
-                onChange={(e) => {
-                  setYear(e.target.value);
-                  setModels([]);
-                  setModelCode("");
-                  setModelText("");
-                }}
+                disabled={!years.length}
+                onChange={(e) => setYear(e.target.value)}
               >
                 <option value="">—</option>
-                {YEARS.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
+                {years.map((y) => (
+                  <option key={y.codigo} value={y.codigo}>
+                    {y.nome}
                   </option>
                 ))}
               </select>
@@ -296,37 +310,10 @@ export function NewAnalysis({ analyzed = [] }: { analyzed?: Analyzed[] }) {
                 onChange={(e) => setBudget(e.target.value)}
               />
             </label>
-
-            <label className="block">
-              <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
-                modelo
-              </span>
-              <input
-                className="field"
-                list="carai-modelos"
-                autoComplete="off"
-                value={modelText}
-                disabled={!brand || !year}
-                placeholder={
-                  !brand || !year ? "escolha marca e ano" : "digite 2 letras do modelo…"
-                }
-                onChange={(e) => {
-                  const text = e.target.value;
-                  setModelText(text);
-                  setModelCode(available.find((m) => m.nome === text)?.codigo ?? "");
-                  if (text.trim().length < 2) setModels([]);
-                }}
-              />
-              <datalist id="carai-modelos">
-                {available.map((m) => (
-                  <option key={`${m.codigo}-${m.yearCode}`} value={m.nome} />
-                ))}
-              </datalist>
-            </label>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button type="button" className="btn" disabled={!modelCode || !year} onClick={addCar}>
+            <button type="button" className="btn" disabled={!model || !year} onClick={addCar}>
               adicionar à lista
             </button>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2">
