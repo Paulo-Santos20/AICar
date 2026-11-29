@@ -49,9 +49,10 @@ async function collectWebmotors(searchUrl) {
   // A API devolve 403 intermitente; a homepage primeiro costuma liberar a sessão.
   await fetchText("https://www.webmotors.com.br/", 1).catch(() => {});
   await delay(2500);
-  return fetchText(`https://www.webmotors.com.br/api/search/car?url=${encodeURIComponent(searchUrl)}`, 3, {
-    accept: "application/json",
-  });
+  const api =
+    `https://www.webmotors.com.br/api/search/car?url=${encodeURIComponent(searchUrl)}` +
+    "&displayPerPage=47&actualPage=1&showMenu=true&showCount=true&showBreadCrumb=true&order=1&mediaZeroKm=true";
+  return fetchText(api, 3, { accept: "application/json" });
 }
 
 async function ingest(base, headers, analysisId, pages) {
