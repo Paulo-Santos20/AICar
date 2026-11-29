@@ -28,6 +28,14 @@ const MAX_PER_SOURCE: Record<string, number> = {
   "webmotors.com.br": 3,
   "mobiauto.com.br": 8,
   "usadosbr.com": 8,
+  "servishopping.com.br": 8,
+  "lugardecomprarcarro.com.br": 8,
+  "autoparvi.com.br": 8,
+  "carrosloja.com.br": 6,
+  "seucarrope.com": 4,
+  "fdveiculos.com.br": 4,
+  "pbautomoveis.com.br": 4,
+  "pernambucoautos.com.br": 4,
 };
 
 const DETAIL_SOURCES = [
@@ -36,6 +44,13 @@ const DETAIL_SOURCES = [
   "webmotors.com.br",
   "napista.com.br",
   "usadosbr.com",
+  "lugardecomprarcarro.com.br",
+  "autoparvi.com.br",
+  "carrosloja.com.br",
+  "seucarrope.com",
+  "fdveiculos.com.br",
+  "pbautomoveis.com.br",
+  "pernambucoautos.com.br",
 ];
 
 /**
@@ -149,6 +164,13 @@ export async function applyCollectedPages(
     "webmotors.com.br": 1,
     "napista.com.br": 4,
     "usadosbr.com": 2,
+    "lugardecomprarcarro.com.br": 1,
+    "autoparvi.com.br": 1,
+    "carrosloja.com.br": 1,
+    "seucarrope.com": 1,
+    "fdveiculos.com.br": 1,
+    "pbautomoveis.com.br": 1,
+    "pernambucoautos.com.br": 1,
   };
   const detailUrls: string[] = [];
   for (const offer of fresh) {
@@ -157,7 +179,7 @@ export async function applyCollectedPages(
     if ((detailCaps[source] ?? 0) <= 0) continue;
     detailCaps[source]--;
     detailUrls.push(offer.url);
-    if (detailUrls.length >= 12) break;
+    if (detailUrls.length >= 16) break;
   }
 
   return {

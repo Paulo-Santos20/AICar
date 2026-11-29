@@ -13,8 +13,17 @@ import {
   parseUsadosbrDetail,
   parseUsadosbrNext,
   parseWebmotorsApi,
+  parseServishoppingNext,
+  parseLugarCards,
+  parseLugarDetail,
+  parseAutoparviNext,
+  parseAutoparviDetail,
+  parseCarroslojaNext,
+  parseCarroslojaDetail,
+  parseLua4autoNext,
+  parseLua4autoDetail,
 } from "./collectParsers.ts";
-import { parseOlxCards } from "./scrape.ts";
+import { isListingPage, parseOlxCards } from "./scrape.ts";
 
 const webmotors = JSON.stringify({
   SearchResults: [
@@ -492,4 +501,200 @@ test("detalhes são roteados sem virar novas ofertas", () => {
   assert.equal(details[1].detail.year, 2019);
   assert.equal(details[2].detail.photoCount, 2);
   assert.equal(details[3].detail.photoCount, 2);
+});
+
+/* ---------------------- lojas de estoque em PE ---------------------- */
+
+const servishoppingJson = JSON.stringify({
+  total: 44,
+  total_paginas: 3,
+  data: [
+    {
+      id: 1073762,
+      marca_nome: "Renault",
+      marca_apelido: "Renault",
+      marca_slug: "renault",
+      modelopai_nome: "DUSTER",
+      modelo_nome: "DUSTER Intense Plus 1.6 16V Flex Aut.",
+      modelo_slug: "duster-intense-plus-1-6-16v-flex-aut",
+      anofabricacao: "2024",
+      anomodelo: "2025",
+      km: 47895,
+      valorvenda: "106800.00",
+      valorpromocao: null,
+      zero_km: 0,
+      cor_nome: "Prata",
+      combustivel_nome: "Flex",
+      cambio_nome: "Automático",
+      revenda_nome: "Annauto",
+      fotos: [{ url: "https://autoconf-production.s3.amazonaws.com/veiculos/fotos/1073762/a.jpg" }],
+    },
+  ],
+});
+
+const lugarHtml = `<html><a href="https://www.lugardecomprarcarro.com.br/veiculos/6100-jeep-commander-20-td380-turbo-diesel-limited-at9" class="carsearchcard__content flex">
+<strong class="carsearchcard__name roboto-700 trucante"> JEEP • COMMANDER </strong>
+<span class="carsearchcard__description roboto-400 truncate block mt-1"> 2023 / 2024 • 26.175 km • 2.0 TD380 TURBO DIESEL LIMITED AT9 • 2 </span>
+<span class="carsearchcard__oldprice line-through text-gray-500">R$ 164.990</span>
+<strong class="carsearchcard__currentprice roboto-600"> 159.990 </strong>
+</a></html>`;
+
+const lugarDetailHtml = `<html><div>Informações básicas Unidade Recife Loja Grupo R1 Lj16</div>
+<div>Equipamento destacado</div><div>Alarme</div><div>Ar condicionado</div><div>Ver todos (23)</div>
+<div>Ano 2023 / 2024</div><div>Versão 2.0 TD380 TURBO DIESEL LIMITED AT9</div>
+<img src="https://www.lugardecomprarcarro.com.br/storage/94253/Fotos-(7).webp">
+<img src="https://www.lugardecomprarcarro.com.br/storage/94254/Fotos-(8).webp"></html>`;
+
+const autoparviHtml = `<html><script type="application/ld+json">${JSON.stringify([
+  {
+    "@type": "OfferCatalog",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        url: "https://www.autoparvi.com.br/comprar/toyota/yaris/1-5-16v-flex-xl-multidrive/4-portas/2023/26975383",
+        name: "Toyota YARIS 1.5 16V FLEX XL MULTIDRIVE",
+      },
+    ],
+  },
+])}</script><a><span class="truncate">2023</span><span class="truncate">33.507 km</span><span class="truncate">Automático</span><span class="truncate">Flex</span><p>R$ 79.900</p></a>
+<a href="/comprar/toyota/yaris/1-5-16v-flex-xl-multidrive/4-portas/2023/26975383">Ver</a></html>`;
+
+const autoparviDetailHtml = `<html><img src="https://production.autoforce.com/uploads/picture/image/289236932/comprar-yaris-1.jpg">
+<img src="https://production.autoforce.com/uploads/picture/image/289236948/comprar-yaris-2.jpg">
+<div>Ano 2022/2023</div><div>Cor Cinza</div><div>Portas 4 portas</div>
+<h2>Descrição do anunciante</h2><p>Veículos revisados por especialistas.</p><h2>Quem está vendendo</h2>
+<div>Itens e opcionais do Toyota Yaris</div><div>Ar condicionado</div><div>Vidros elétricos</div><div>Compare os preços</div></html>`;
+
+const carroslojaHtml = `<html><a href="/veiculo/caoa-chery-tiggo-7-2025-15-tci-turbo-flex-sport-cvt-2971" class="home_destaque_chamada ativa">
+<div class="home_destaque_chamada_foto" style="background-image:url(/controlli/uploads/veiculos/SOG3D67/20261125160007510.jpg);"></div>
+<div class="home_destaque_chamada_conteudo"><div class="home_destaque_chamada_conteudo_ano">2024/2025</div>
+<div class="home_destaque_chamada_conteudo_km">24799Km</div>
+<div class="home_destaque_chamada_conteudo_marca">CAOA CHERY</div>
+<div class="home_destaque_chamada_conteudo_modelo">TIGGO 7</div>
+<div class="home_destaque_chamada_conteudo_versao">1.5 TCI TURBO FLEX SPORT CVT</div>
+<div class="home_destaque_chamada_preco"><span>R$ </span>125.000<span>,00</span></div></div></a></html>`;
+
+const luaHtml = `<html><div class="card-carro"><div class="caixa-foto">
+<span href="/estoque/prisma-prisma-10mt-joye-2016-2017-157" class="botao-default">Ver Oferta</span>
+<img src="/lua4auto/lua4auto/application/libs/generate_thumb.php?img=/lua4auto/public/uploads/seminovos/veiculo_157_6b0c1415acf86.jpg&w=360&h=240"></div>
+<div class="caixa-de-valor"><span class="nome-do-carro"><strong><a href="/estoque/prisma-prisma-10mt-joye-2016-2017-157" class="stretched-link"> CHEVROLET PRISMA </a></strong></span>
+<span class="versao">PRISMA 10MT JOYE</span><div class="valor-do-carro"><span class="cifrao">R$</span><span class="valor">44.900,00</span></div></div>
+<ul class="caixa-specs"><li><span class="car-icon ano"></span><span class="car-icon"> 2016/2017 </li></span>
+<li><span class="car-icon quilometragem"></span><span class="car-icon "> 160832 km </span></li>
+<li><span class="car-icon combustivel"></span><span class="car-icon "> GNV </span></li></ul></div></html>`;
+
+const luaDetailHtml = `<html><div>CHEVROLET ONIX R$ 83.000,00 Final Placa 7 Quilometragem 41.765 Ano 2024/2025 Câmbio Automático Portas 4 Combustível Flex</div>
+<div>Caracteristicas: Opcionais: Air Bag Ar condicionado Detalhes: Veículo revisado, IPVA pago. Recife/PE</div>
+<img src="/lua4auto/public/uploads/seminovos/veiculo_1220_6af46a6a283a1.jpg">
+<img src="/lua4auto/public/uploads/seminovos/veiculo_1220_6af46a6a283a2.jpg"></html>`;
+
+test("ServiceShopping: API de estoque vira oferta com preço, ficha e galeria", () => {
+  const [ad] = parseServishoppingNext(servishoppingJson);
+  assert.equal(ad.price, 106800);
+  assert.equal(ad.year, 2025);
+  assert.equal(ad.mileageKm, 47895);
+  assert.equal(ad.state, "PE");
+  assert.equal(ad.seller, "Annauto");
+  assert.equal(ad.source, "servishopping.com.br");
+  assert.match(ad.url, /\/carros\/renault\/duster-intense-plus-1-6-16v-flex-aut\/2025\/1073762\/$/);
+  assert.equal(ad.photos?.length, 1);
+});
+
+test("Shopping do Automóvel: card SSR traz promoção, km e versão", () => {
+  const [ad] = parseLugarCards(lugarHtml);
+  assert.equal(ad.price, 159990);
+  assert.equal(ad.year, 2024);
+  assert.equal(ad.mileageKm, 26175);
+  assert.equal(ad.promotion, true);
+  assert.match(ad.title, /JEEP COMMANDER 2\.0 TD380/);
+  assert.equal(ad.source, "lugardecomprarcarro.com.br");
+});
+
+test("Shopping do Automóvel: detalhe traz galeria e equipamentos", () => {
+  const detail = parseLugarDetail(lugarDetailHtml);
+  assert.equal(detail?.photoCount, 2);
+  assert.equal(detail?.city, "Recife");
+  assert.equal(detail?.year, 2024);
+  assert.ok(detail?.features?.includes("Alarme"));
+});
+
+test("Auto Parvi: JSON-LD + preço do card viram oferta", () => {
+  const [ad] = parseAutoparviNext(autoparviHtml);
+  assert.equal(ad.price, 79900);
+  assert.equal(ad.year, 2023);
+  assert.equal(ad.mileageKm, 33507);
+  assert.equal(ad.fuel, "Flex");
+  assert.equal(ad.gearbox, "Automático");
+  assert.match(ad.title, /Toyota YARIS/);
+  assert.equal(ad.source, "autoparvi.com.br");
+});
+
+test("Auto Parvi: detalhe traz fotos, descrição e ano", () => {
+  const detail = parseAutoparviDetail(autoparviDetailHtml);
+  assert.equal(detail?.photoCount, 2);
+  assert.equal(detail?.year, 2023);
+  assert.equal(detail?.color, "Cinza");
+  assert.match(detail?.description ?? "", /revisados por especialistas/);
+});
+
+test("Carro's: card e detalhe trazem marca, modelo e galeria", () => {
+  const [ad] = parseCarroslojaNext(carroslojaHtml);
+  assert.equal(ad.price, 125000);
+  assert.equal(ad.year, 2025);
+  assert.equal(ad.mileageKm, 24799);
+  assert.match(ad.title, /CAOA CHERY TIGGO 7/);
+  assert.equal(ad.photos?.[0], "https://www.carrosloja.com.br/controlli/uploads/veiculos/SOG3D67/20261125160007510.jpg");
+
+  const detail = parseCarroslojaDetail(`<html><div class="background" style="background-image:url(/controlli/uploads/veiculos/A/1.jpg);"></div><div>2024/2025</div></html>`);
+  assert.equal(detail?.photoCount, 1);
+  assert.equal(detail?.year, 2025);
+});
+
+test("Lua4auto: um parser cobre as 4 lojas com template de card", () => {
+  for (const source of ["seucarrope.com", "fdveiculos.com.br", "pbautomoveis.com.br", "pernambucoautos.com.br"]) {
+    const [ad] = parseLua4autoNext(luaHtml, source);
+    assert.equal(ad.price, 44900, source);
+    assert.equal(ad.year, 2017, source);
+    assert.equal(ad.mileageKm, 160832, source);
+    assert.equal(ad.fuel, "GNV", source);
+    assert.equal(ad.source, source);
+    assert.match(ad.url, /\/estoque\/prisma-prisma-10mt-joye-2016-2017-157$/, source);
+    assert.match(ad.photos?.[0] ?? "", /veiculo_157_6b0c1415acf86\.jpg$/, source);
+  }
+});
+
+test("Lua4auto: detalhe traz todas as fotos, descrição e ficha", () => {
+  const detail = parseLua4autoDetail(luaDetailHtml, "fdveiculos.com.br");
+  assert.equal(detail?.photoCount, 2);
+  assert.match(detail?.description ?? "", /IPVA pago/);
+  assert.equal(detail?.year, 2025);
+  assert.equal(detail?.gearbox, "Automático");
+  assert.equal(detail?.doors, "4");
+  assert.equal(detail?.state, "PE");
+  assert.match(detail?.photos?.[0] ?? "", /^https:\/\/fdveiculos\.com\.br\/lua4auto/);
+});
+
+test("novas fontes são roteadas e não confundem listagem com anúncio", () => {
+  const result = parseCollectedPages([
+    { source: "servishopping.com.br", url: "https://www.servishopping.com.br/api/stock?pagina=1", content: servishoppingJson },
+    { source: "autoparvi.com.br", url: "https://www.autoparvi.com.br/seminovos?uf=PE", content: autoparviHtml },
+    { source: "pernambucoautos.com.br", url: "https://www.pernambucoautos.com.br/estoque/", content: luaHtml },
+  ]);
+  assert.deepEqual(result.ads.map((ad) => ad.source), [
+    "servishopping.com.br",
+    "autoparvi.com.br",
+    "pernambucoautos.com.br",
+  ]);
+
+  assert.equal(isListingPage("https://www.servishopping.com.br/api/stock?pagina=1"), true);
+  assert.equal(isListingPage("https://www.servishopping.com.br/carros/renault/duster/2025/1073762/"), false);
+  assert.equal(isListingPage("https://www.autoparvi.com.br/seminovos?uf=PE"), true);
+  assert.equal(isListingPage("https://www.autoparvi.com.br/comprar/toyota/yaris/4-portas/2023/26975383"), false);
+  assert.equal(isListingPage("https://www.lugardecomprarcarro.com.br/busca?categoria=carro"), true);
+  assert.equal(isListingPage("https://www.lugardecomprarcarro.com.br/veiculos/6100-jeep-commander"), false);
+  assert.equal(isListingPage("https://www.carrosloja.com.br/estoque"), true);
+  assert.equal(isListingPage("https://www.carrosloja.com.br/veiculo/fiat-strada-5918"), false);
+  assert.equal(isListingPage("https://seucarrope.com/estoque/?page=2"), true);
+  assert.equal(isListingPage("https://seucarrope.com/estoque/prisma-2016-2017-157"), false);
+  assert.equal(isListingPage("https://www.pbautomoveis.com.br/estoque/dolphin-2026-2027-1601"), false);
 });

@@ -30,6 +30,27 @@ function searchUrls(car) {
     usadosbr: [1, 2].map(
       (pagina) => `https://www.usadosbr.com/carros/pe/${brand}/${model}?pagina=${pagina}`,
     ),
+    // Lojas com estoque próprio em PE: não filtram por modelo na URL, o filtro é feito no servidor.
+    servishopping: [1, 2].map(
+      (pagina) => `https://www.servishopping.com.br/api/stock?pagina=${pagina}`,
+    ),
+    lugardecomprarcarro: [1, 2].map(
+      (page) => `https://www.lugardecomprarcarro.com.br/busca?categoria=carro&page=${page}`,
+    ),
+    autoparvi: [1, 2].map(
+      (page) => `https://www.autoparvi.com.br/seminovos?uf=PE&page=${page}`,
+    ),
+    carrosloja: ["https://www.carrosloja.com.br/estoque"],
+    seucarrope: [1, 2].map(
+      (page) => `https://seucarrope.com/estoque/?page=${page}`,
+    ),
+    fdveiculos: [1, 2].map(
+      (page) => `https://www.fdveiculos.com.br/estoque/?page=${page}`,
+    ),
+    pbautomoveis: [1, 2].map(
+      (page) => `https://www.pbautomoveis.com.br/estoque/?page=${page}`,
+    ),
+    pernambucoautos: ["https://www.pernambucoautos.com.br/estoque/"],
   };
 }
 
@@ -39,5 +60,13 @@ function sourceOf(url) {
   if (host.endsWith("webmotors.com.br")) return "webmotors.com.br";
   if (host.endsWith("mobiauto.com.br")) return "mobiauto.com.br";
   if (host.endsWith("usadosbr.com")) return "usadosbr.com";
+  if (host.endsWith("servishopping.com.br")) return "servishopping.com.br";
+  if (host.endsWith("lugardecomprarcarro.com.br")) return "lugardecomprarcarro.com.br";
+  if (host.endsWith("autoparvi.com.br")) return "autoparvi.com.br";
+  if (host.endsWith("carrosloja.com.br")) return "carrosloja.com.br";
+  if (host.endsWith("seucarrope.com")) return "seucarrope.com";
+  if (host.endsWith("fdveiculos.com.br")) return "fdveiculos.com.br";
+  if (host.endsWith("pbautomoveis.com.br")) return "pbautomoveis.com.br";
+  if (host.endsWith("pernambucoautos.com.br")) return "pernambucoautos.com.br";
   return "napista.com.br";
 }

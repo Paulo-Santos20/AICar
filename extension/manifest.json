@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CARAÍ — coletor de preços",
   "version": "1.0.0",
-  "description": "Varre OLX, Webmotors, Mobiauto, Napista e UsadosBR com o IP do navegador e envia os preços ao CARAÍ.",
+  "description": "Varre 13 fontes de anúncios de PE com o IP do navegador e envia os preços ao CARAÍ.",
   "permissions": ["alarms", "storage"],
   "host_permissions": [
     "https://www.olx.com.br/*",
@@ -11,6 +11,14 @@
     "https://www.mobiauto.com.br/*",
     "https://napista.com.br/*",
     "https://www.usadosbr.com/*",
+    "https://www.servishopping.com.br/*",
+    "https://www.lugardecomprarcarro.com.br/*",
+    "https://www.autoparvi.com.br/*",
+    "https://www.carrosloja.com.br/*",
+    "https://seucarrope.com/*",
+    "https://www.fdveiculos.com.br/*",
+    "https://www.pbautomoveis.com.br/*",
+    "https://www.pernambucoautos.com.br/*",
     "https://aicar-alpha.vercel.app/*",
     "http://localhost:3000/*"
   ],

@@ -62,13 +62,17 @@ tenta de novo até 3 vezes, a cada 10 min. Tentativas e erros aparecem em
 
 ## Coleta pelo navegador (extensão)
 
-`extension/` tem uma extensão MV3 que varre OLX, Webmotors, Mobiauto, Napista e
-UsadosBR com o IP e os cookies do Chrome, a cada 20 minutos, 4 carros por vez em
-rodízio. Ela não tem chave de API: envia HTML/JSON bruto para `/api/collect/ingest`
-com um `COLLECTOR_TOKEN` próprio. O token fica só no `chrome.storage.local`; veja
+`extension/` tem uma extensão MV3 que varre 13 fontes com o IP e os cookies do
+Chrome — OLX, Webmotors, Mobiauto, Napista, UsadosBR, ServiceShopping, Shopping
+do Automóvel, Auto Parvi, Carro's, Seu Carro PE, FD Veículos, PB Automóveis e
+Pernambuco Autos — a cada 20 minutos, 4 carros por vez em rodízio. Ela não tem
+chave de API: envia HTML/JSON bruto para `/api/collect/ingest` com um
+`COLLECTOR_TOKEN` próprio. O token fica só no `chrome.storage.local`; veja
 `extension/README.md` para instalar. Tudo corre em segundo plano, sem abrir abas:
-cada carro gera 10 páginas de busca (2 da OLX, 1 da Webmotors, 2 da Mobiauto, 3
-anos da Napista e 2 da UsadosBR) e até 12 detalhes (4 da Napista, 2 da UsadosBR).
+cada carro gera 24 páginas de busca (2 da OLX, 1 da Webmotors, 2 da Mobiauto, 3
+anos da Napista, 2 da UsadosBR, 2 de ServiceShopping, 2 do Shopping do Automóvel,
+2 da Auto Parvi, 1 da Carro's, 2 de Seu Carro PE, 2 da FD Veículos, 2 da PB
+Automóveis e 1 da Pernambuco Autos) e até 16 detalhes.
 O detalhe da OLX lê descrição integral e galeria do JSON-LD, specs do `dataLayer`
 e as seções de opcionais, diferenciais e informações adicionais do HTML; a
 Webmotors lê `PhotoPath`/`Media.Photos` da API e a Napista e a UsadosBR leem

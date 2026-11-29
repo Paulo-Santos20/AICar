@@ -207,6 +207,18 @@ export function isListingPage(value: string | null): boolean {
   }
   if (host.endsWith("mobiauto.com.br")) return path.includes("/catalogo/");
   if (host.endsWith("usadosbr.com")) return !path.startsWith("/carros-e-utilitarios/");
+  if (host.endsWith("servishopping.com.br")) return !/\/carros\/[^/]+\/[^/]+\/\d{4}\/\d+\/?$/.test(path);
+  if (host.endsWith("lugardecomprarcarro.com.br")) return !/^\/veiculos\/\d+-/.test(path);
+  if (host.endsWith("autoparvi.com.br")) return !path.startsWith("/comprar/");
+  if (host.endsWith("carrosloja.com.br")) return !path.startsWith("/veiculo/");
+  if (
+    host.endsWith("seucarrope.com") ||
+    host.endsWith("fdveiculos.com.br") ||
+    host.endsWith("pbautomoveis.com.br") ||
+    host.endsWith("pernambucoautos.com.br")
+  ) {
+    return !/^\/estoque\/.+-\d+$/.test(path);
+  }
   return false;
 }
 

@@ -14,6 +14,14 @@ export const ingestSchema = z.object({
           "mobiauto.com.br",
           "napista.com.br",
           "usadosbr.com",
+          "servishopping.com.br",
+          "lugardecomprarcarro.com.br",
+          "autoparvi.com.br",
+          "carrosloja.com.br",
+          "seucarrope.com",
+          "fdveiculos.com.br",
+          "pbautomoveis.com.br",
+          "pernambucoautos.com.br",
         ]),
         url: z.string().url().max(2000),
         content: z.string().max(8_000_000),
@@ -24,7 +32,7 @@ export const ingestSchema = z.object({
       }),
     )
     .min(1)
-    .max(12),
+    .max(32),
 });
 
 export type OfferDetail = {
@@ -657,6 +665,422 @@ export function parseUsadosbrDetail(content: string): OfferDetail | null {
   return detail;
 }
 
+/* ---------------------- lojas de estoque em Pernambuco ---------------------- */
+
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&", nbsp: " ", quot: '"', apos: "'", lt: "<", gt: ">",
+  aacute: "á", acirc: "â", atilde: "ã", auml: "ä", ccedil: "ç",
+  eacute: "é", ecirc: "ê", euml: "ë", iacute: "í", icirc: "î",
+  ntilde: "ñ", oacute: "ó", ocirc: "ô", otilde: "õ", ouml: "ö",
+  uacute: "ú", ucirc: "û", uuml: "ü", reg: "®", deg: "°",
+};
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&([a-z]+);/gi, (whole, name: string) => HTML_ENTITIES[name.toLowerCase()] ?? whole);
+}
+
+function htmlText(value: string): string {
+  return decodeEntities(String(value ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).trim();
+}
+
+/** Aceita "44.900,00", "159.990" e "76800.00" da API. */
+function money(value: unknown): number | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  let parsed: number;
+  if (/,\d{2}$/.test(raw)) parsed = Number(raw.replace(/\./g, "").replace(",", "."));
+  else if (/^\d+\.\d{2}$/.test(raw)) parsed = Number(raw);
+  else parsed = Number(raw.replace(/\D/g, ""));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function whole(value: unknown): number | null {
+  const parsed = Number(String(value ?? "").replace(/\D/g, ""));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function absolute(url: string, base: string): string {
+  if (!url) return "";
+  try {
+    return new URL(decodeEntities(url), base).toString();
+  } catch {
+    return "";
+  }
+}
+
+function yearPair(value: string): number | null {
+  const found = value.match(/\b((?:19|20)\d{2})\s*(?:\/\s*((?:19|20)\d{2}))?/);
+  return found ? Number(found[2] ?? found[1]) : null;
+}
+
+/** ServiceShopping: a própria API de estoque já traz preço, ficha e galeria. */
+export function parseServishoppingNext(content: string): ScrapedAd[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    return [];
+  }
+  const rows = Array.isArray(data) ? data : asObj(data)?.data;
+  if (!Array.isArray(rows)) return [];
+
+  const out: ScrapedAd[] = [];
+  for (const row of rows) {
+    const v = asObj(row);
+    if (!v) continue;
+    const id = String(v.id ?? "");
+    const price = money(v.valorpromocao ?? v.valorvenda);
+    const model = text(v.modelo_nome) || text(v.modelopai_nome);
+    if (!id || !price || !model) continue;
+    const brand = text(v.marca_nome) || text(v.marca_apelido);
+    const modelParent = text(v.modelopai_nome);
+    const year = num(v.anomodelo) ?? num(v.anofabricacao);
+    const km = num(v.km);
+    const includeParent =
+      modelParent && !model.toUpperCase().startsWith(modelParent.toUpperCase()) ? modelParent : "";
+    const title = `${[brand, includeParent, model].filter(Boolean).join(" ")} ${year ?? ""}`.trim();
+    const photos = (Array.isArray(v.fotos) ? v.fotos : [])
+      .map((photo) => text(asObj(photo)?.url ?? asObj(photo)?.photo_url ?? photo))
+      .filter((url) => url.startsWith("http"))
+      .slice(0, MAX_PHOTOS);
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url: `https://www.servishopping.com.br/carros/${text(v.marca_slug) || slug(brand)}/${text(v.modelo_slug) || slug(model)}/${year ?? ""}/${id}/`,
+      source: "servishopping.com.br",
+      mileageKm: km ? Math.round(km) : null,
+      condition: v.zero_km ? "novo" : priceCondition(title, "usado", km ? Math.round(km) : null),
+      auction: isAuction(title),
+      promotion: Boolean(money(v.valorpromocao)) || isPromotion(title),
+      year: year ?? null,
+      photos,
+      version: text(v.versao_descricao) || undefined,
+      state: "PE",
+      color: text(v.cor_nome) || undefined,
+      fuel: text(v.combustivel_nome) || undefined,
+      gearbox: text(v.cambio_nome) || undefined,
+      seller: text(v.revenda_nome) || undefined,
+    });
+  }
+  return out;
+}
+
+/** Shopping do Automóvel: cards SSR com marca, versão, ano, km e preço. */
+export function parseLugarCards(content: string): ScrapedAd[] {
+  const out: ScrapedAd[] = [];
+  const cards = content.matchAll(
+    /<a\b(?=[^>]*class="carsearchcard__content)(?=[^>]*href="([^"]*\/veiculos\/[^"]+)")[^>]*>([\s\S]{0,12000}?)<\/a>/gi,
+  );
+  for (const card of cards) {
+    const head = card[0];
+    const href = card[1];
+    const name = htmlText(head.match(/carsearchcard__name[^>]*>([^<]+)/)?.[1] ?? "")
+      .replace(/[•|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const description = htmlText(head.match(/carsearchcard__description[^>]*>([^<]+)/)?.[1] ?? "");
+    const price = money(head.match(/carsearchcard__currentprice[^>]*>([^<]+)/)?.[1]);
+    if (!href || !name || !price) continue;
+    const parts = description.split("•").map((part) => part.trim()).filter(Boolean);
+    const year = yearPair(description);
+    const version = parts.find((part) => !/\d{4}\s*\/\s*\d{4}/.test(part) && !/km/i.test(part)) ?? "";
+    const title = `${name} ${version} ${year ?? ""}`.trim();
+    const oldPrice = money((head.match(/oldprice[^>]*>R\$\s*([^<]+)/) ?? [])[1]);
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url: absolute(href, "https://www.lugardecomprarcarro.com.br"),
+      source: "lugardecomprarcarro.com.br",
+      mileageKm: whole((description.match(/([\d.]+)\s*km/i) ?? [])[1]),
+      condition: priceCondition(title, "usado", whole((description.match(/([\d.]+)\s*km/i) ?? [])[1])),
+      auction: isAuction(title),
+      promotion: Boolean(oldPrice && oldPrice > price) || isPromotion(title),
+      year,
+      version: version || undefined,
+      state: "PE",
+    });
+  }
+  return out;
+}
+
+/** Auto Parvi: JSON-LD traz nome/URL; o preço e a ficha estão no HTML do card. */
+export function parseAutoparviNext(content: string): ScrapedAd[] {
+  const names = new Map<string, string>();
+  for (const block of jsonLdBlocks(content)) {
+    const catalog = asObj(block);
+    if (text(catalog?.["@type"]) !== "OfferCatalog") continue;
+    for (const item of Array.isArray(catalog?.itemListElement) ? catalog.itemListElement : []) {
+      const entry = asObj(item);
+      if (entry && text(entry.url)) names.set(text(entry.url), text(entry.name));
+    }
+  }
+
+  const out: ScrapedAd[] = [];
+  const parts = content.split(/href="(\/comprar\/[^"]+)"/);
+  for (let i = 1; i < parts.length; i += 2) {
+    const href = parts[i];
+    const before = parts[i - 1].slice(-9000);
+    const url = absolute(href, "https://www.autoparvi.com.br");
+    const segments = href.split("/").filter(Boolean);
+    const year = num(segments[segments.length - 2]);
+    const price = money((before.match(/R\$\s*([\d.]+)/g) ?? []).pop());
+    const name = names.get(url) ?? segments.slice(2, -3).map((s) => s.replace(/-/g, " ")).join(" ");
+    if (!price || !name) continue;
+    const labels = [...before.matchAll(/<span class="truncate">([^<]+)<\/span>/g)].map((m) => htmlText(m[1]));
+    const km = whole((before.match(/([\d.]+)\s*km/i) ?? [])[1]);
+    const title = `${name} ${year ?? ""}`.trim();
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url,
+      source: "autoparvi.com.br",
+      mileageKm: km,
+      condition: priceCondition(title, "usado", km),
+      auction: isAuction(title),
+      promotion: isPromotion(title),
+      year: year ?? null,
+      version: name.split(" ").slice(2).join(" ") || undefined,
+      state: "PE",
+      fuel: labels.find((label) => /flex|gasolina|diesel|el[ée]trico|h[íi]brido/i.test(label)),
+      gearbox: labels.find((label) => /autom[áa]tico|manual/i.test(label)),
+    });
+  }
+  return out;
+}
+
+/** Carro's: cards com marca/modelo/versãoseparados e preço no rodapé. */
+export function parseCarroslojaNext(content: string): ScrapedAd[] {
+  const out: ScrapedAd[] = [];
+  const cards = content.matchAll(
+    /<a\b(?=[^>]*class="home_destaque_chamada)(?=[^>]*href="([^"]*\/veiculo\/[^"]+)")[^>]*>([\s\S]{0,5000}?)<\/a>/gi,
+  );
+  for (const card of cards) {
+    const head = card[0];
+    const href = card[1];
+    const brand = htmlText(head.match(/conteudo_marca[^>]*>([^<]+)/)?.[1] ?? "");
+    const model = htmlText(head.match(/conteudo_modelo[^>]*>([^<]+)/)?.[1] ?? "");
+    const version = htmlText(head.match(/conteudo_versao[^>]*>([^<]+)/)?.[1] ?? "");
+    const price = money((head.match(/home_destaque_chamada_preco[^>]*>[\s\S]{0,140}?([\d.]+)/) ?? [])[1]);
+    if (!href || !model || !price) continue;
+    const years = head.match(/conteudo_ano[^>]*>((?:19|20)\d{2})\s*\/\s*((?:19|20)\d{2})/);
+    const year = years ? Number(years[2]) : null;
+    const km = whole((head.match(/conteudo_km[^>]*>([\d.]+)/) ?? [])[1]);
+    const title = `${[brand, model, version].filter(Boolean).join(" ")} ${year ?? ""}`.trim();
+    const photo = (head.match(/background-image\s*:\s*url\(['"]?([^)'"]+)/i) ?? [])[1];
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url: absolute(href, "https://www.carrosloja.com.br"),
+      source: "carrosloja.com.br",
+      mileageKm: km,
+      condition: priceCondition(title, "usado", km),
+      auction: isAuction(title),
+      promotion: isPromotion(title),
+      year,
+      version: version || undefined,
+      state: "PE",
+      photos: photo ? [absolute(photo, "https://www.carrosloja.com.br")] : undefined,
+    });
+  }
+  return out;
+}
+
+/**
+ * Quatro lojas usam a mesma plataforma Lua4auto (`/estoque/slug-id`).
+ * Dois templates de card: `.card-carro` e `.car col-1-4`.
+ */
+export function parseLua4autoNext(content: string, source: string): ScrapedAd[] {
+  const base = `https://${source}`;
+  const out: ScrapedAd[] = [];
+  for (const chunk of content.split(/class="(?:card-carro|car col-[^"]*)"/).slice(1)) {
+    const head = chunk.slice(0, 6000);
+    const href = head.match(/href="([^"]*(?:\/estoque\/|\/veiculo\/)[^"]*-\d+)"[^>]*>/)?.[1];
+    const name =
+      htmlText(head.match(/nome-do-carro[^>]*>([\s\S]{0,700}?)<\/span>/)?.[1] ?? "") ||
+      htmlText(head.match(/car__name[^>]*>([^<]+)/)?.[1] ?? "");
+    const priceRaw =
+      head.match(/class="valor[^"]*"[^>]*>([\d.,]+)/)?.[1] ??
+      head.match(/car__price_promocao[^>]*>R\$\s*([\d.,]+)/)?.[1] ??
+      head.match(/car__price[^>]*>R\$\s*([\d.,]+)/)?.[1] ??
+      (head.match(/R\$\s*([\d.,]+)/) ?? [])[1];
+    const price = money(priceRaw);
+    if (!href || !name || !price) continue;
+    const version = htmlText(head.match(/class="versao[^"]*"[^>]*>([^<]+)/)?.[1] ?? "");
+    const specText = htmlText(head.match(/car__description[^>]*>([^<]+)/)?.[1] ?? "");
+    const year = yearPair(specText || htmlText(head));
+    const km = whole((head.match(/([\d.]+)\s*km/i) ?? [])[1]);
+    const title = `${name} ${version} ${year ?? ""}`.trim();
+    const photo = (head.match(/generate_thumb\.php\?img=([^&"']+)/) ?? [])[1];
+    out.push({
+      title: title.slice(0, 180),
+      price: Math.round(price),
+      url: absolute(href, base),
+      source,
+      mileageKm: km,
+      condition: priceCondition(title, "usado", km),
+      auction: isAuction(title),
+      promotion: isPromotion(title) || /car__price_promocao/.test(head),
+      year,
+      version: version || undefined,
+      state: "PE",
+      fuel:
+        htmlText(head.match(/car-icon combustivel[^>]*>([\s\S]{0,300}?)<\/li>/)?.[1] ?? "") ||
+        specText.split(",")[0] ||
+        undefined,
+      gearbox: /(autom[áa]tico|manual)/i.exec(head)?.[1],
+      photos: photo ? [absolute(photo, base)] : undefined,
+    });
+  }
+  return out;
+}
+
+/** Mantém quebras de bloco para separar rótulos ("Ano 2022/2023") dos valores. */
+function detailText(content: string): string {
+  return decodeEntities(
+    content
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:div|p|li|h[1-6]|section|tr|td)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/ *\n */g, "\n")
+      .replace(/\n{2,}/g, "\n"),
+  ).trim();
+}
+
+function detailSection(text: string, start: RegExp, end: RegExp, limit = 1800): string {
+  const begin = text.match(start);
+  if (!begin || begin.index == null) return "";
+  const tail = text.slice(begin.index + begin[0].length);
+  const stop = tail.search(end);
+  return tail.slice(0, stop >= 0 ? Math.min(stop, limit) : limit).trim();
+}
+
+/** Detalhe da Shopping do Automóvel: galeria em /storage e ficha no HTML. */
+export function parseLugarDetail(content: string): OfferDetail | null {
+  const photos = [
+    ...new Set(
+      [...content.matchAll(/https:\/\/www\.lugardecomprarcarro\.com\.br\/storage\/[^"'<>\s]+\.(?:webp|jpe?g|png)/gi)]
+        .map((match) => match[0])
+        .filter((url) => !url.includes("/conversions/")),
+    ),
+  ].slice(0, MAX_PHOTOS);
+  if (!photos.length) return null;
+  const text = detailText(content);
+  const features = detailSection(text, /Equipamento destacado/i, /Ver todos/i)
+    .split(/[\n,•]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 2 && item.length < 50 && !/^\d+ itens?$/i.test(item))
+    .slice(0, 40);
+  const detail: OfferDetail = {
+    photos,
+    photoCount: photos.length,
+    state: "PE",
+    city: detailSection(text, /Unidade\s*[•\s]*/i, /\n/, 40).split(/\s/)[0] || undefined,
+    version: detailSection(text, /Versão\s*/i, /\n/, 120).split(/\n/)[0] || undefined,
+    gearbox: /(Automático|Manual)/i.exec(text)?.[1],
+    features: features.length ? features : undefined,
+  };
+  const year = yearPair(detailSection(text, /Ano\s*/i, /\n/, 60));
+  if (year) detail.year = year;
+  return detail;
+}
+
+/** Detalhe da Auto Parvi: fotos no RSC payload e descrição do anunciante. */
+export function parseAutoparviDetail(content: string): OfferDetail | null {
+  const photos = [
+    ...new Set(
+      [...content.matchAll(/https:\/\/production\.autoforce\.com\/uploads\/picture\/image\/[^"'<>\s]+/gi)].map(
+        (match) => match[0],
+      ),
+    ),
+  ].slice(0, MAX_PHOTOS);
+  if (!photos.length) return null;
+  const text = detailText(content);
+  const description = cleanText(detailSection(text, /Descrição do anunciante/i, /Quem está vendendo/i, 3000));
+  const items = detailSection(text, /Itens e opcionais do [^\n]+/i, /Compare os preços/i, 2000);
+  const features = items
+    .split(/[\n,•]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 2 && item.length < 50 && !/^\d+ itens?$/i.test(item))
+    .slice(0, 40);
+  const detail: OfferDetail = {
+    photos,
+    photoCount: photos.length,
+    description: description || undefined,
+    state: "PE",
+    color: detailSection(text, /Cor\s*/i, /\n/, 40).split(/\n/)[0] || undefined,
+    fuel: /(Flex|Gasolina|Diesel|Elétrico|Híbrido)/i.exec(text)?.[1],
+    gearbox: /(Automático|Manual)/i.exec(text)?.[1],
+    doors: (text.match(/Portas\s*(\d+)/i) ?? [])[1],
+    features: features.length ? features : undefined,
+  };
+  const year = yearPair(detailSection(text, /Ano\s*/i, /\n/, 60));
+  if (year) detail.year = year;
+  return detail;
+}
+
+/** Detalhe da Carro's: galeria em background-image. */
+export function parseCarroslojaDetail(content: string): OfferDetail | null {
+  const base = "https://www.carrosloja.com.br";
+  const photos = [
+    ...new Set(
+      [...content.matchAll(/background-image\s*:\s*url\(['"]?([^)'"]+\.(?:jpe?g|png|webp))/gi)].map((match) =>
+        absolute(match[1], base),
+      ),
+    ),
+  ].filter(Boolean).slice(0, MAX_PHOTOS);
+  if (!photos.length) return null;
+  const text = detailText(content);
+  const detail: OfferDetail = { photos, photoCount: photos.length, state: "PE" };
+  const description = cleanText(detailSection(text, /Descrição|Observações/i, /Características|Opcionais/i, 3000));
+  if (description && description.length > 20) detail.description = description;
+  const year = yearPair(text.match(/(?:19|20)\d{2}\s*\/\s*(?:19|20)\d{2}/)?.[0] ?? "");
+  if (year) detail.year = year;
+  return detail;
+}
+
+/** Detalhe das quatro lojas Lua4auto: fotos em uploads/seminovos + ficha em texto. */
+export function parseLua4autoDetail(content: string, source: string): OfferDetail | null {
+  const base = `https://${source}`;
+  const photos = [
+    ...new Set(
+      [...content.matchAll(/\/lua4auto\/public\/uploads\/seminovos\/veiculo_\d+_[a-z0-9]+\.(?:jpe?g|png|webp)/gi)].map(
+        (match) => absolute(match[0], base),
+      ),
+    ),
+  ].filter(Boolean).slice(0, MAX_PHOTOS);
+  if (!photos.length) return null;
+
+  const text = detailText(content);
+  const detail: OfferDetail = { photos, photoCount: photos.length, state: "PE" };
+  const description = cleanText(
+    detailSection(text, /Detalhes:\s*/i, /Rua\s|Av\.?\s|Recife\/PE|Compartilhe|Horário/i, 1600),
+  );
+  if (description && description.length > 12 && !/nenhuma observa/i.test(description)) {
+    detail.description = description;
+  }
+  const featuresText = detailSection(text, /(?:Caracteristicas|Características|Itens):\s*/i, /Detalhes:|Informações Com/i, 2500);
+  const features = featuresText
+    .split(/[,•]|\s{2,}/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 2 && item.length < 60)
+    .slice(0, 40);
+  if (features.length) detail.features = features;
+
+  const year = yearPair(text.match(/\b(?:19|20)\d{2}\s*\/\s*(?:19|20)\d{2}/)?.[0] ?? "");
+  if (year) detail.year = year;
+  detail.gearbox = text.match(/\bCâmbio:?\s*([A-Za-zÀ-ÿ]+)/i)?.[1];
+  detail.doors = (text.match(/\bPortas:?\s*(\d+)/i) ?? [])[1];
+  detail.plateEnd = (text.match(/Final (?:Placa|placa):?\s*(\d)/i) ?? [])[1];
+  detail.fuel = text.match(/\bCombustível:?\s*([A-Za-zÀ-ÿ]+)/i)?.[1];
+  return detail;
+}
+
 export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]) {
   const ads: ScrapedAd[] = [];
   for (const page of pages) {
@@ -667,6 +1091,14 @@ export function parseCollectedPages(pages: z.infer<typeof ingestSchema>["pages"]
       const next = parseMobiautoNext(page.content);
       ads.push(...(next.length ? next : parseMobiautoCards(page.content)));
     } else if (page.source === "usadosbr.com") ads.push(...parseUsadosbrNext(page.content));
+    else if (page.source === "servishopping.com.br") ads.push(...parseServishoppingNext(page.content));
+    else if (page.source === "lugardecomprarcarro.com.br") ads.push(...parseLugarCards(page.content));
+    else if (page.source === "autoparvi.com.br") ads.push(...parseAutoparviNext(page.content));
+    else if (page.source === "carrosloja.com.br") ads.push(...parseCarroslojaNext(page.content));
+    else if (page.source === "seucarrope.com") ads.push(...parseLua4autoNext(page.content, page.source));
+    else if (page.source === "fdveiculos.com.br") ads.push(...parseLua4autoNext(page.content, page.source));
+    else if (page.source === "pbautomoveis.com.br") ads.push(...parseLua4autoNext(page.content, page.source));
+    else if (page.source === "pernambucoautos.com.br") ads.push(...parseLua4autoNext(page.content, page.source));
     else ads.push(...parseNapistaItems(page.content));
   }
   return { ads, sources: [...new Set(pages.filter((p) => p.type !== "detail").map((p) => p.source))] };
@@ -685,7 +1117,18 @@ export function parseDetailPages(pages: z.infer<typeof ingestSchema>["pages"]) {
             ? parseWebmotorsDetail(page.content)
             : page.source === "usadosbr.com"
               ? parseUsadosbrDetail(page.content)
-              : parseNapistaDetail(page.content);
+              : page.source === "lugardecomprarcarro.com.br"
+                ? parseLugarDetail(page.content)
+                : page.source === "autoparvi.com.br"
+                  ? parseAutoparviDetail(page.content)
+                  : page.source === "carrosloja.com.br"
+                    ? parseCarroslojaDetail(page.content)
+                    : page.source === "seucarrope.com" ||
+                        page.source === "fdveiculos.com.br" ||
+                        page.source === "pbautomoveis.com.br" ||
+                        page.source === "pernambucoautos.com.br"
+                      ? parseLua4autoDetail(page.content, page.source)
+                      : parseNapistaDetail(page.content);
     if (detail && Object.values(detail).some(Boolean)) {
       out.push({ url: page.url, source: page.source, detail });
     }
