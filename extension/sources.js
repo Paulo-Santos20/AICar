@@ -38,8 +38,9 @@ function searchUrls(car) {
     servishopping: [1, 2].map(
       (pagina) => `https://www.servishopping.com.br/api/stock?pagina=${pagina}`,
     ),
-    lugardecomprarcarro: [1, 2].map(
-      (page) => `https://www.lugardecomprarcarro.com.br/busca?categoria=carro&page=${page}`,
+    // Estoque da loja: os carros mais antigos (que batem com a FIPE) estão depois da página 2.
+    lugardecomprarcarro: Array.from({ length: 12 }, (_, i) =>
+      `https://www.lugardecomprarcarro.com.br/busca?categoria=carro&page=${i + 1}`,
     ),
     autoparvi: [1, 2].map(
       (page) => `https://www.autoparvi.com.br/seminovos?uf=PE&page=${page}`,
@@ -51,8 +52,8 @@ function searchUrls(car) {
     fdveiculos: [1, 2].map(
       (page) => `https://www.fdveiculos.com.br/estoque/?page=${page}`,
     ),
-    pbautomoveis: [1, 2].map(
-      (page) => `https://www.pbautomoveis.com.br/estoque/?page=${page}`,
+    pbautomoveis: Array.from({ length: 4 }, (_, i) =>
+      `https://www.pbautomoveis.com.br/estoque/?page=${i + 1}`,
     ),
     pernambucoautos: ["https://www.pernambucoautos.com.br/estoque/"],
     // Localiza pagina o estoque de Recife; Carregados traz todos os elétricos de PE numa página.
