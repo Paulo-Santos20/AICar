@@ -430,7 +430,7 @@ export function ConsultaBoard({
       )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <aside className="h-fit space-y-4 border border-rule bg-paper p-4 lg:sticky lg:top-4">
+        <aside className="h-fit space-y-4 border border-rule bg-paper p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:overscroll-contain">
           <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">filtros</h2>
           <label className="block min-w-0">
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">carro analisado</span>
@@ -521,7 +521,7 @@ export function ConsultaBoard({
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">
               loja · {sellers.length} com anúncios
             </span>
-            <div className="mt-2 flex max-h-56 flex-wrap gap-2 overflow-y-auto pr-1">
+            <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setSeller("")}
