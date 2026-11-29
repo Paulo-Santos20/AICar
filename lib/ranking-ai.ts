@@ -1,13 +1,22 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { gemini, groq, type LlmResult } from "./llm";
-import { batchWindow, cleanDetails, consumoLabel, desempenhoLabel, extractJson } from "./pure";
+import {
+  batchWindow,
+  cleanDetails,
+  consumoLabel,
+  desempenhoLabel,
+  extractJson,
+  isManualCar,
+  reliabilityCap,
+} from "./pure";
 import { RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts";
 import { clamp, CRITERIA, median } from "./ranking";
 import { analyses, cars, offers, rankingState, scores } from "./schema";
 
-/** "preco" é calculado pela mediana atual; a IA só revisa notas qualitativas. */
-const REVIEWED: string[] = CRITERIA.filter((c) => c.id !== "preco").map((c) => c.id);
+/** Preço, consumo e manutenção quando há nota são calculados; a IA só revisa o resto. */
+const CALCULATED = new Set(["preco", "consumo", "manutencao"]);
+const REVIEWED: string[] = CRITERIA.filter((c) => !CALCULATED.has(c.id)).map((c) => c.id);
 
 type Update = { analysisId?: unknown; scores?: unknown };
 
@@ -38,6 +47,7 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
         brand: cars.brand,
         model: cars.model,
         year: cars.year,
+        fipeCode: cars.fipeCode,
       })
       .from(analyses)
       .innerJoin(cars, eq(analyses.carId, cars.id))
@@ -58,20 +68,23 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
     d.select().from(scores),
   ]);
 
+  const eligible = rows.filter((r) => !isManualCar(r.model, r.fipeCode));
   const now = new Date();
-  const total = rows.length;
+  const total = eligible.length;
   const { start, end, done, next } = batchWindow(offset, limit, total);
-  const batch = rows.slice(start, end);
+  const batch = eligible.slice(start, end);
   const ids = new Set(batch.map((r) => r.id));
-  const allIds = new Set(rows.map((r) => r.id));
+  const allIds = new Set(eligible.map((r) => r.id));
+  const modelById = new Map(eligible.map((r) => [r.id, r.model]));
   const payload = batch.map((r) => {
     const own = offerRows.filter((o) => o.analysisId === r.id);
     const priced = own
       .filter((o) => !o.auction && o.price && o.price > 0)
       .map((o) => o.price as number);
-    const details = cleanDetails(
-      (r.meta as { details?: unknown } | null)?.details,
-    );
+    const details = cleanDetails((r.meta as { details?: unknown } | null)?.details, {
+      model: r.model,
+      year: r.year,
+    });
     return {
       id: r.id,
       carro: `${r.brand} ${r.model} ${r.year}`,
@@ -82,6 +95,17 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
       consumoFonte: details?.consumo?.fonte ?? "n/d",
       desempenho: desempenhoLabel(details) ?? "n/d",
       desempenhoFonte: details?.desempenho?.fonte ?? "n/d",
+      manutencao: details?.manutencao
+        ? {
+            nota: details.manutencao.nota ?? "n/d",
+            pecas: details.manutencao.pecas ?? "n/d",
+            revisao: details.manutencao.revisao ?? "n/d",
+          }
+        : "n/d",
+      observacoes: {
+        bons: details?.observacoes?.bons ?? [],
+        ruins: details?.observacoes?.ruins ?? [],
+      },
       notas: Object.fromEntries(
         scoreRows.filter((s) => s.analysisId === r.id).map((s) => [s.criterion, s.score]),
       ),
@@ -131,9 +155,16 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
           const criterion = String(item.id ?? "");
           if (!REVIEWED.includes(criterion)) continue;
           if (typeof item.score !== "number" || !Number.isFinite(item.score)) continue;
-          const score = Math.round(clamp(item.score) * 10) / 10;
-          const rationale = String(item.rationale ?? "").slice(0, 300);
+          let score = Math.round(clamp(item.score) * 10) / 10;
+          let rationale = String(item.rationale ?? "").slice(0, 300);
           const confidence = item.confidence === "baixa" ? "baixa" : "ia";
+          if (criterion === "confiabilidade") {
+            const cap = reliabilityCap(modelById.get(analysisId) ?? "", score);
+            if (cap) {
+              score = cap.score;
+              rationale = cap.rationale;
+            }
+          }
           await tx
             .insert(scores)
             .values({ analysisId, criterion, score, rationale, confidence })

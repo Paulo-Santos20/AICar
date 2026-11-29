@@ -93,8 +93,10 @@ function trimTokens(model: string) {
   return model
     .toLowerCase()
     .replace(/\b\d[\d.]*\b/g, " ")
-    .split(/[^a-zà-ÿ]+/)
-    .filter((token) => token.length >= 2 && !family.has(token) && !GENERIC_TOKENS.has(token));
+    .split(/[^a-zà-ÿ.]+/)
+    .filter(Boolean)
+    .map((raw) => ({ text: raw.replace(/\.$/, ""), abbrev: raw.endsWith(".") }))
+    .filter(({ text }) => text.length >= 2 && !family.has(text) && !GENERIC_TOKENS.has(text));
 }
 
 /** Anúncio tem que ser da mesma família, ano (±1), motor e câmbio da versão pedida. */
@@ -114,8 +116,11 @@ export function offerMatchesCar(
     }
     // Acabamento diferente (Highline × Comfortline, Allure × Like) muda o preço.
     const words = headline.split(/[^a-zà-ÿ]+/).filter(Boolean);
-    for (const token of trimTokens(model)) {
-      if (!words.some((word) => word.startsWith(token))) return false;
+    for (const { text: token, abbrev } of trimTokens(model)) {
+      // "Long." abrevia "Longitude", mas "LT" não é "LTZ": só ponto autoriza prefixo.
+      if (!words.some((word) => word === token || (abbrev && word.startsWith(token)))) {
+        return false;
+      }
     }
   }
   const wantsAuto = AUTO_GEARBOX.test(model);
@@ -130,6 +135,39 @@ export function offerMatchesCar(
   const years = [...headline.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
   if (years.length && !years.some((y) => Math.abs(y - car.year) <= 1)) return false;
   return true;
+}
+
+/**
+ * Ficha técnica só sustenta números se não apontar para outro carro. URL sem
+ * modelo/ano identificável (PDF do fabricante, por exemplo) é aceita.
+ */
+export function specSourceMatches(
+  source: string | null | undefined,
+  car: { model: string; year: number },
+) {
+  if (!source) return false;
+  const text = source.toLowerCase();
+  for (const token of VARIANT_TOKENS) {
+    if (hasToken(text, token) && !hasToken(car.model.toLowerCase(), token)) return false;
+  }
+  const years = [...text.matchAll(/(?<!\d)(?:19|20)\d{2}(?!\d)/g)].map((m) => Number(m[0]));
+  return !years.length || years.some((y) => Math.abs(y - car.year) <= 1);
+}
+
+/**
+ * Motor 1.0 Turbo da família Onix usa correia dentada banhada a óleo. Sem
+ * histórico de troca na fonte, nota alta de confiabilidade é otimismo.
+ * ponytail: teto fixo só para esta família; amplie quando outro motor tiver risco comprovado.
+ */
+export function reliabilityCap(model: string, score: number | null | undefined) {
+  if (score == null || !/onix/i.test(model) || !/\b(?:tb|turbo)\b/i.test(model) || score <= 6.5) {
+    return null;
+  }
+  return {
+    score: 6.5,
+    rationale:
+      "Motor 1.0 Turbo com correia dentada banhada a óleo: exige histórico de troca comprovado, sem ele a confiabilidade fica limitada.",
+  };
 }
 
 /** Preço do carro na página: chamariz fora da faixa, Centro dos preços restantes. */
@@ -342,6 +380,11 @@ function trustedSource(value: unknown): string | null {
   }
 }
 
+function sourceFor(value: unknown, car?: { model: string; year: number }): string | null {
+  const text = trustedSource(value);
+  return text && car && !specSourceMatches(text, car) ? null : text;
+}
+
 function detailList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -351,7 +394,10 @@ function detailList(value: unknown): string[] {
 }
 
 /** Saneia o bloco `details` do modelo; null quando não veio nada aproveitável. */
-export function cleanDetails(input: unknown): CarDetails | null {
+export function cleanDetails(
+  input: unknown,
+  car?: { model: string; year: number },
+): CarDetails | null {
   if (!input || typeof input !== "object") return null;
   const raw = input as Record<string, unknown>;
   const obj = (key: string) =>
@@ -362,7 +408,7 @@ export function cleanDetails(input: unknown): CarDetails | null {
   const observacoes = obj("observacoes");
 
   const out: CarDetails = {};
-  const consumoFonte = trustedSource(consumo.fonte);
+  const consumoFonte = sourceFor(consumo.fonte, car);
   const c = {
     cidade: consumoFonte ? detailNumber(consumo.cidade, 50) : null,
     estrada: consumoFonte ? detailNumber(consumo.estrada, 50) : null,
@@ -371,7 +417,7 @@ export function cleanDetails(input: unknown): CarDetails | null {
   if (c.cidade != null || c.estrada != null) out.consumo = c;
 
   const p = obj("desempenho");
-  const perfFonte = trustedSource(p.fonte);
+  const perfFonte = sourceFor(p.fonte, car);
   const torque = detailNumber(p.torque, 1500);
   const perf = {
     motor: detailText(p.motor, 80),
@@ -411,7 +457,7 @@ export function cleanDetails(input: unknown): CarDetails | null {
     pecas: detailText(manutencao.pecas, 60),
     nota: detailNumber(manutencao.nota, 10),
   };
-  if (m.revisao != null || m.pecas != null) out.manutencao = m;
+  if (m.revisao != null || m.pecas != null || m.nota != null) out.manutencao = m;
 
   // Ausência de item incomum na categoria não é defeito do carro.
   const missingItem = /aus[êe]ncia|falta|sem|n[ãa]o (vem|tem|possui)/i;
@@ -427,9 +473,17 @@ export function cleanDetails(input: unknown): CarDetails | null {
   return Object.keys(out).length ? out : null;
 }
 
-/** A FIPE marca câmbio manual como "Mec." ou "Manual" no nome da versão. */
-export function isManualCar(model: string) {
-  return /\bmec\.|\bmanual\b/i.test(model);
+/**
+ * A FIPE marca câmbio manual como "Mec." ou "Manual", mas nem sempre.
+ * ponytail: códigos conhecidos entram aqui; adicione quando outro modelo sem marcação aparecer.
+ */
+const MANUAL_FIPE_CODES = new Set(["001505-9"]); // Cronos Drive 1.3 2022
+
+export function isManualCar(model: string, fipeCode?: string | null) {
+  return (
+    /\bmec\.|\bmanual\b/i.test(model) ||
+    (!!fipeCode && MANUAL_FIPE_CODES.has(fipeCode.trim()))
+  );
 }
 
 /** "11,9 cidade · 15,5 estrada km/l" — null quando não há número. */

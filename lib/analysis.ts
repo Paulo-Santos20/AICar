@@ -426,7 +426,8 @@ export async function runAnalysis(
           model: g.model,
           searched,
           fipeReference: fipeRef,
-          details: cleanDetails(parsed.data.details) ?? cleanDetails(reviewDetails),
+          details:
+            cleanDetails(parsed.data.details, car) ?? cleanDetails(reviewDetails, car),
           sources: hits.map((h) => h.url).slice(0, 12),
         },
       })

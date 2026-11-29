@@ -2,7 +2,7 @@
 
 import { brl } from "./format.ts";
 import { cleanDetails, consumoLabel, desempenhoLabel } from "./pure.ts";
-import { CRITERIA } from "./ranking.ts";
+import { consumoScore, CRITERIA } from "./ranking.ts";
 
 export type ChatScope = "analise" | "comparativo";
 export type ChatRole = "user" | "assistant";
@@ -52,13 +52,22 @@ const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })
 export function describeCar(row: ChatRow) {
   const { car, analysis, scores, offers } = row;
   const meta = (analysis.meta ?? {}) as { summary?: string; details?: unknown };
-  const details = cleanDetails(meta.details);
+  const details = cleanDetails(meta.details, car);
   const byCriterion = new Map(scores.map((s) => [s.criterion, s]));
 
   const notas = CRITERIA.map((c) => {
     const s = byCriterion.get(c.id);
-    return s
-      ? `${c.label}: ${n(s.score)}/10 — ${(s.rationale ?? "sem justificativa").slice(0, 160)}`
+    const calculado =
+      (c.id === "consumo" && details?.consumo?.cidade != null) ||
+      (c.id === "manutencao" && details?.manutencao?.nota != null);
+    const score =
+      c.id === "consumo" && calculado
+        ? consumoScore(details?.consumo?.cidade)
+        : c.id === "manutencao" && calculado
+          ? details?.manutencao?.nota
+          : s?.score;
+    return score != null
+      ? `${c.label}: ${n(score)}/10 — ${(s?.rationale ?? "sem justificativa").slice(0, 160)}`
       : `${c.label}: n/d`;
   }).join("; ");
 

@@ -1,8 +1,16 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { analyses, analysisQueue, cars, offers, runs, scores, type Completeness } from "./schema";
-import { carGroupKey, dealDiscount, isManualCar } from "./pure";
-import { composite, priceScore } from "./ranking";
+import {
+  carFamily,
+  carGroupKey,
+  cleanDetails,
+  dealDiscount,
+  isManualCar,
+  reliabilityCap,
+  type CarDetails,
+} from "./pure";
+import { composite, consumoScore, priceScore } from "./ranking";
 
 export type CarRow = typeof cars.$inferSelect;
 export type AnalysisRow = typeof analyses.$inferSelect;
@@ -22,8 +30,11 @@ export type DisplayedAnalyzedCar = AnalyzedCar & {
   siblings: { id: number; createdAt: Date }[];
 };
 
-/** Agrupa só para exibição: o mesmo carro em fichas repetidas vira um card. */
-export function groupAnalyzedCars(rows: AnalyzedCar[]): DisplayedAnalyzedCar[] {
+/**
+ * Agrupa fichas repetidas para exibição. No ranking (`family`), uma família
+ * vira um card e a ficha representante é a melhor dentro do orçamento.
+ */
+export function groupAnalyzedCars(rows: AnalyzedCar[], family = false): DisplayedAnalyzedCar[] {
   const fallback = (row: AnalyzedCar) =>
     carGroupKey({ fipeCode: null, model: row.car.model, year: row.car.year });
   const codeByFallback = new Map<string, string>();
@@ -32,10 +43,17 @@ export function groupAnalyzedCars(rows: AnalyzedCar[]): DisplayedAnalyzedCar[] {
     if (key.startsWith("code:")) codeByFallback.set(fallback(row), key);
   }
 
+  const keyOf = (row: AnalyzedCar) =>
+    family
+      ? `family:${carFamily(row.car.brand, row.car.model)}`
+      : (() => {
+          const own = carGroupKey(row.car);
+          return own.startsWith("code:") ? own : (codeByFallback.get(fallback(row)) ?? own);
+        })();
+
   const groups = new Map<string, AnalyzedCar[]>();
   for (const row of rows) {
-    const own = carGroupKey(row.car);
-    const key = own.startsWith("code:") ? own : (codeByFallback.get(fallback(row)) ?? own);
+    const key = keyOf(row);
     const list = groups.get(key) ?? [];
     list.push(row);
     groups.set(key, list);
@@ -43,10 +61,17 @@ export function groupAnalyzedCars(rows: AnalyzedCar[]): DisplayedAnalyzedCar[] {
 
   return [...groups.values()]
     .map((list) => {
+      const withinBudget = family
+        ? list.filter(
+            (r) =>
+              r.analysis.fipePrice == null || r.analysis.fipePrice <= r.analysis.budget,
+          )
+        : [];
+      const pool = withinBudget.length ? withinBudget : list;
       const main =
-        list.find(
+        pool.find(
           (r) => r.analysis.status === "complete" || r.analysis.status === "partial",
-        ) ?? list[0];
+        ) ?? pool[0];
       return {
         ...main,
         repeatCount: list.length,
@@ -62,10 +87,19 @@ function priceOf(analysis: AnalysisRow) {
   return analysis.marketMedian ?? analysis.fipePrice ?? null;
 }
 
-function buildScores(analysis: AnalysisRow, rows: { criterion: string; score: number }[]) {
+function buildScores(
+  analysis: AnalysisRow,
+  rows: { criterion: string; score: number }[],
+  details: CarDetails | null,
+  model: string,
+) {
   const map: Record<string, number> = {};
   for (const r of rows) map[r.criterion] = r.score;
   map.preco = priceScore(priceOf(analysis), analysis.budget);
+  if (details?.consumo?.cidade != null) map.consumo = consumoScore(details.consumo.cidade);
+  if (details?.manutencao?.nota != null) map.manutencao = details.manutencao.nota;
+  const cap = reliabilityCap(model, map.confiabilidade);
+  if (cap) map.confiabilidade = cap.score;
   return map;
 }
 
@@ -104,7 +138,7 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
   const hidden = new Set(queued.map((q) => Number(q.id)).filter(Number.isInteger));
   const hiddenCars = new Set<number>();
   const latest = new Map<number, (typeof rows)[number]>();
-  for (const row of rows.filter((r) => !isManualCar(r.c.model))) {
+  for (const row of rows.filter((r) => !isManualCar(r.c.model, r.c.fipeCode))) {
     if (hidden.has(row.a.id)) hiddenCars.add(row.c.id);
     if (hiddenCars.has(row.c.id)) continue;
     if (!latest.has(row.c.id)) latest.set(row.c.id, row);
@@ -133,7 +167,11 @@ export async function analyzedCars(): Promise<AnalyzedCar[]> {
 
   return [...latest.values()]
     .map(({ a, c }) => {
-      const map = buildScores(a, byAnalysis.get(a.id) ?? []);
+      const details = cleanDetails((a.meta as { details?: unknown } | null)?.details, {
+        model: c.model,
+        year: c.year,
+      });
+      const map = buildScores(a, byAnalysis.get(a.id) ?? [], details, c.model);
       return {
         analysis: a,
         car: c,
@@ -163,9 +201,15 @@ export async function getAnalysis(id: number) {
     d.select().from(runs).where(eq(runs.analysisId, id)).orderBy(runs.id),
   ]);
 
+  const details = cleanDetails(
+    (row.a.meta as { details?: unknown } | null)?.details,
+    { model: row.c.model, year: row.c.year },
+  );
   const map = buildScores(
     row.a,
     scoreRows.map((s) => ({ criterion: s.criterion, score: s.score })),
+    details,
+    row.c.model,
   );
 
   return {

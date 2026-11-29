@@ -56,7 +56,7 @@ const oneDecimal = (n: number | null | undefined) =>
 function carRow(pos: number, row: Row, weights: Record<string, number>) {
   const { car, analysis, scores, scoreMap, offers, price } = row;
   const meta = (analysis.meta ?? {}) as { summary?: string; details?: unknown };
-  const details = cleanDetails(meta.details);
+  const details = cleanDetails(meta.details, { model: car.model, year: car.year });
   const byCriterion = new Map(scores.map((s) => [s.criterion, s]));
 
   return [
@@ -76,7 +76,9 @@ function carRow(pos: number, row: Row, weights: Record<string, number>) {
     ...CRITERIA.map((c) =>
       c.id === "preco"
         ? `FIPE ${analysis.fipePrice ?? "n/d"} · mercado ${analysis.marketMedian ?? "n/d"} · âncora 10 até metade do orçamento`
-        : (byCriterion.get(c.id)?.rationale ?? ""),
+        : c.id === "consumo"
+          ? `${details?.consumo?.cidade ?? "n/d"} km/l cidade · âncora 5 em 10–12, 10 em 16+ · calculado`
+          : (byCriterion.get(c.id)?.rationale ?? ""),
     ),
     details?.ipva?.valor ?? null,
     details?.ipva?.percentual ?? null,
@@ -147,7 +149,7 @@ export async function GET(request: Request) {
     filename = `carai-comparativo-${ids[0]}-${ids[1]}.csv`;
   } else {
     const top = Math.min(Math.max(Number(url.searchParams.get("top")) || 30, 1), 100);
-    const ranked = groupAnalyzedCars(await analyzedCars())
+    const ranked = groupAnalyzedCars(await analyzedCars(), true)
       .filter((row) => row.analysis.status === "complete" || row.analysis.status === "partial")
       .map((row) => ({ id: row.analysis.id, score: composite(row.scores, weights) }))
       .sort((a, b) => b.score - a.score)

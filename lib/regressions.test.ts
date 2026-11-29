@@ -22,6 +22,7 @@ import {
   offerMatchesCar,
   offerState,
   plausiblePrice,
+  reliabilityCap,
   priceCondition,
   priceForListing,
   priceFromSnippet,
@@ -38,6 +39,7 @@ import {
   desempenhoLabel,
   isManualCar,
   sourceHref,
+  specSourceMatches,
 } from "./pure.ts";
 import { csvCell, exportUrl, parseWeights, toCsv } from "./export.ts";
 import { detailsPrompt, RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
@@ -362,6 +364,53 @@ test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {
   assert.equal(w.revenda, 15);
 });
 
+test("acabamento curto não casa com versão maior (LT não é LTZ)", () => {
+  const onix = { model: "ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", year: 2022 };
+  assert.equal(
+    offerMatchesCar(onix, "", "Chevrolet Onix Hatch LTZ 1.0 12V TB Flex Aut. 2023"),
+    false,
+  );
+  assert.equal(
+    offerMatchesCar(onix, "", "Chevrolet Onix 1.0 LT 12V 2022"),
+    true,
+  );
+});
+
+test("ficha técnica de outro modelo/ano não sustenta números", () => {
+  const onix = { model: "ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", year: 2022 };
+  const errada =
+    "Mobiauto — https://www.mobiauto.com.br/tabela-fipe/carros/chevrolet/onix-plus/2026/ltz-1-0-turbo-aut";
+  assert.equal(specSourceMatches(errada, onix), false);
+  assert.equal(
+    specSourceMatches("Toyota — https://media.toyota.com.br/ea444936.pdf", onix),
+    true,
+  );
+  const d = cleanDetails(
+    {
+      consumo: { cidade: 12.2, estrada: 16.8, fonte: errada },
+      desempenho: { potencia: 116, fonte: errada },
+      manutencao: { nota: 6.5 },
+    },
+    onix,
+  );
+  assert.equal(d?.consumo, undefined);
+  assert.equal(d?.desempenho, undefined);
+  assert.equal(d?.manutencao?.nota, 6.5);
+});
+
+test("confiança do Onix Turbo respeita a correia banhada a óleo", () => {
+  const cap = reliabilityCap("ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", 8.2);
+  assert.equal(cap?.score, 6.5);
+  assert.match(cap?.rationale ?? "", /correia dentada banhada a óleo/);
+  assert.equal(reliabilityCap("ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", 5.1), null);
+  assert.equal(reliabilityCap("YARIS XS 1.5 Flex 16V Aut.", 9), null);
+});
+
+test("código FIPE identifica manual mesmo sem 'Mec.' no nome", () => {
+  assert.equal(isManualCar("CRONOS DRIVE 1.3 8V Flex", "001505-9"), true);
+  assert.equal(isManualCar("ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", "004514-4"), false);
+});
+
 test("detalhes saneiam números e listas; sem evidência não inventa", () => {
   const d = cleanDetails({
     consumo: {
@@ -488,6 +537,18 @@ test("prompt de desempenho não confunde 0-100 com velocidade", () => {
   assert.match(p, /zeroA100 em SEGUNDOS/);
   assert.match(p, /velocidadeMax em km\/h/);
   assert.match(p, /Preencha só o bloco desempenho/);
+});
+
+test("prompt de ranking não deixa a IA recalcular consumo/manutenção nem elogiar marca", () => {
+  const p = rankingPrompt([{ id: 1 }]);
+  assert.match(p, /Não envie "preco", "consumo" ou "manutencao"/);
+  assert.match(p, /"marca confiável", anúncio e loja não são evidência/);
+  const research = detailsPrompt(
+    { brand: "GM - Chevrolet", model: "ONIX HATCH LT 1.0 12V TB Flex 5p Aut.", year: 2022 },
+    [],
+    "full",
+  );
+  assert.match(research, /correia banhada a óleo/);
 });
 
 test("prompt exige consumo medido e IPVA de Pernambuco quando a fonte omite", () => {

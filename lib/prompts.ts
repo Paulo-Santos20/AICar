@@ -34,12 +34,14 @@ const CAMBIO_RULE = `Se o CARRO for automático, NUNCA use ficha de versão manu
 const FONTE_RULE = `Proibido como fonte de número: YouTube, Facebook, Instagram, TikTok, marketplace e página de loja — nesses casos devolva null.`;
 const CONSUMO_RULES = `- consumo: km/l com gasolina, cidade e estrada. Use SOMENTE medição oficial Inmetro/PBEV, fabricante ou teste publicado (Quatro Rodas etc.) com URL. NUNCA use "relatos de proprietários", estimativa ou opinião de fórum como fonte. ${FONTE_RULE} Sem os dois números com gasolina na fonte, devolva null. ${CAMBIO_RULE} fonte = nome da publicação e a URL literal do resultado.`;
 const DESEMPENHO_RULES = `- desempenho: motor (descrição curta), potencia em cv, torque em Nm (se a fonte mostrar kgf·m ou kgm, multiplique por 9,81 e arredonde), zeroA100 em SEGUNDOS, velocidadeMax em km/h, peso em kg. Se a fonte citar gasolina e etanol, use gasolina. ${CAMBIO_RULE} ${FONTE_RULE} fonte = nome e URL literal do resultado. null sem número na fonte. Não converta "0 a 100" em km/h nem invente velocidade.`;
+const CONFIANCA_RULE = `- confiabilidade e manutenção: anúncio, loja, vídeo ou rede social não são fonte técnica. "Marca confiável" sem defeito ou risco concreto não sustenta nota alta; risco conhecido do motor (ex.: correia banhada a óleo) reduz a nota quando o histórico não está comprovado.`;
 
 const DETAILS_RULES = `${CONSUMO_RULES}
 ${DESEMPENHO_RULES}
 - ipva: alíquota anual (%) e valor em R$ no estado citado pela fonte; se a fonte omitir o estado, use Pernambuco (2,4% da FIPE de referência).
 - manutencao: revisao = R$ da revisão de 10 mil km; pecas = "baratas|média|caras"; nota 0-10.
 - observacoes: até 3 frases curtas em "bons" e 3 em "ruins", só o que aparece repetido nas fontes. NUNCA liste como defeito a ausência de item incomum na categoria (teto solar, ADAS, sensores, computador de bordo em carro com painel digital). Sem ponto ruim concreto, devolva [].
+${CONFIANCA_RULE}
 - Bloco sem evidência: devolva null nos campos e [] nas listas.`;
 
 export function researchPrompt(
@@ -82,7 +84,8 @@ REGRAS DURAS:
 4. Notas absolutas 0-10 com UMA casa decimal (6.4, 7.8). Não repita a mesma nota em critérios diferentes.
 5. Preço em reais, número puro (sem "R$", sem ponto de milhar).
 6. Não inclua o critério "preco": ele é calculado pelo sistema.
-7. Máximo de 8 ofertas.`;
+7. Máximo de 8 ofertas.
+8. Confiabilidade e manutenção: anúncio, loja, vídeo ou rede social não são fonte técnica. "Marca confiável" sem nomear defeito/risco concreto não sustenta nota alta; riscos conhecidos do motor (ex.: correia banhada a óleo) reduzem a nota quando o histórico não está comprovado.`;
 }
 
 export function reviewPrompt(car: CarInput, budget: number, research: unknown) {
@@ -94,7 +97,7 @@ ${JSON.stringify(research).slice(0, 9000)}
 Sua tarefa: corrigir notas claramente erradas e remover ofertas sem URL. Devolva o MESMO formato JSON:
 {"criteria":[{"id":"...","score":0-10,"rationale":"...","confidence":"alta|media|baixa"}],"offers":[{"title":"...","price":number|null,"url":"https://...","source":"..."}],"details":{"consumo":{"cidade":number|null,"estrada":number|null,"fonte":"..."},"desempenho":{"motor":"...","potencia":number|null,"torque":number|null,"zeroA100":number|null,"velocidadeMax":number|null,"peso":number|null,"fonte":"..."},"ipva":{"percentual":number|null,"valor":number|null,"estado":"..."},"manutencao":{"revisao":number|null,"pecas":"...","nota":number|null},"observacoes":{"bons":["..."],"ruins":["..."]}},"notes":"o que você corrigiu"}
 
-Regras: mantenha os 8 critérios e o bloco details; notas com uma casa decimal; não invente URL nem número; se um valor estiver certo, devolva igual. Responda só o JSON.`;
+Regras: mantenha os 8 critérios e o bloco details; notas com uma casa decimal; não invente URL nem número; se um valor estiver certo, devolva igual. Se manutencao.nota ou observacoes.ruins divergirem de uma nota em 2+ pontos, corrija a nota. Responda só o JSON.`;
 }
 
 /** Schema nativo do Gemini para o backfill de custos/uso (sem os critérios). */
@@ -175,7 +178,9 @@ REGRAS:
 ${rules}`;
 }
 
-const RANKING_REVIEWED = CRITERIA.filter((c) => c.id !== "preco").map((c) => c.id);
+const RANKING_REVIEWED = CRITERIA.filter(
+  (c) => !["preco", "consumo", "manutencao"].includes(c.id),
+).map((c) => c.id);
 
 export const RANKING_UPDATE_SCHEMA = {
   type: "OBJECT",
@@ -218,11 +223,11 @@ ${anchors()}
 
 REGRAS:
 1. Responda só JSON: {"updates":[{"analysisId":n,"scores":[{"id":"criterio","score":0.0,"rationale":"1 frase em pt-BR citando a evidência","confidence":"baixa"}]}]}. Use "confidence":"baixa" SOMENTE quando o dado do critério estiver n/d; nos demais omita.
-2. Copie analysisId da lista. Nunca invente id nem critério. Não envie "preco": ele é calculado pelo sistema.
-3. Devolva uma nota e uma rationale PRÓPRIA para TODOS os critérios de TODOS os carros da lista.
+2. Copie analysisId da lista. Nunca invente id nem critério. Não envie "preco", "consumo" ou "manutencao": são calculados pelo sistema.
+3. Devolva uma nota e uma rationale PRÓPRIA para TODOS os critérios permitidos de TODOS os carros da lista.
 4. Notas com UMA casa decimal (ex.: 6.4, 7.8). Proibido concentrar em 0, 5 ou 10, e proibido repetir a mesma nota em todos os critérios.
 5. Revenda/liquidez: use ofertas.total, ofertas.leiloes e a distância entre precoAtual e fipe. Muitas ofertas e preço perto da FIPE = vende rápido, nota alta; poucas ofertas e deságio grande = nota baixa. A justificativa de revenda deve citar prazo de venda ou deságio — nunca copiar texto de preço dos outros critérios.
-6. Manutenção: peças baratas/revisão baixa = nota alta; peças caras ou defeito crônico = nota baixa.
-7. Consumo e desempenho: USE os campos "consumo"/"desempenho" e cite "consumoFonte"/"desempenhoFonte" na rationale. Nunca diga que é econômico ou rápido sem número. Se o campo estiver "n/d", escreva "n/d" na justificativa, seja conservador e marque confidence "baixa".
-8. rationale curta, em português, citando o número que motivou a nota. Critérios permitidos: ${RANKING_REVIEWED.join(", ")}.`;
+6. Desempenho: USE o campo "desempenho" e cite "desempenhoFonte" na rationale. Nunca diga que é rápido sem número. Se estiver "n/d", escreva "n/d" e marque confidence "baixa".
+7. Confiabilidade: cite defeito ou risco concreto apontado em "observacoes.ruins"; "marca confiável", anúncio e loja não são evidência. Motor com correia banhada a óleo sem histórico comprovado não merece nota alta.
+8. rationale curta, em português, citando o número ou defeito que motivou a nota. Critérios permitidos: ${RANKING_REVIEWED.join(", ")}.`;
 }

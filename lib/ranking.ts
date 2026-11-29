@@ -111,6 +111,24 @@ export function priceScore(price: number | null | undefined, budget: number) {
   return 0;
 }
 
+/**
+ * Âncora de consumo é urbana: 0 em 6 km/l, 5 em 10–12, 10 em 16+.
+ * Sem número válido fica 5 (neutro), como preço sem dados.
+ */
+export function consumoScore(city: number | null | undefined) {
+  if (city == null || !Number.isFinite(city) || city <= 0) return 5;
+  const tenths = Math.round(city * 10);
+  const n =
+    tenths >= 160
+      ? 10
+      : tenths >= 120
+        ? 5 + (tenths - 120) / 8
+        : tenths >= 60
+          ? ((tenths - 60) * 5) / 60
+          : 0;
+  return Math.round(n * 10) / 10;
+}
+
 export function composite(
   scores: Record<string, number>,
   weights: Record<string, number> = DEFAULT_WEIGHTS,

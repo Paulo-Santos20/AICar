@@ -25,6 +25,7 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
   const meta = (row.analysis.meta ?? {}) as {
     details?: unknown;
   };
+  const details = cleanDetails(meta.details, { model: row.car.model, year: row.car.year });
   return {
     id: row.analysis.id,
     brand: row.car.brand,
@@ -39,10 +40,17 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
     rationale: Object.fromEntries(
       row.scores.map((s) => [
         s.criterion,
-        { text: s.rationale ?? "", confidence: s.confidence ?? null },
+        {
+          text: s.rationale ?? "",
+          confidence:
+            s.criterion === "consumo" ||
+            (s.criterion === "manutencao" && details?.manutencao?.nota != null)
+              ? "calculado"
+              : (s.confidence ?? null),
+        },
       ]),
     ),
-    details: cleanDetails(meta.details),
+    details,
     offers: row.offers.slice(0, 5).map((o) => ({
       title: o.title,
       price: o.price,
