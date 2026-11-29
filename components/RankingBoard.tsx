@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { exportUrl } from "@/lib/export";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
 import { brl } from "@/lib/format";
+import { useWeights } from "./useWeights";
 
 export type BoardRow = {
   id: number;
@@ -14,10 +15,18 @@ export type BoardRow = {
   repeatCount: number;
   price: number | null;
   scores: Record<string, number>;
+  dealPrice: number | null;
+  dealDiscount: number | null;
 };
 
-export function RankingBoard({ rows }: { rows: BoardRow[] }) {
-  const [weights, setWeights] = useState<Record<string, number>>({ ...DEFAULT_WEIGHTS });
+export function RankingBoard({
+  rows,
+  initialWeights,
+}: {
+  rows: BoardRow[];
+  initialWeights?: Record<string, number> | null;
+}) {
+  const [weights, setWeights] = useWeights(initialWeights);
 
   const ranked = useMemo(
     () =>
@@ -26,6 +35,15 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
         .sort((a, b) => b.score - a.score)
         .slice(0, 30),
     [rows, weights],
+  );
+
+  const deals = useMemo(
+    () =>
+      rows
+        .filter((row) => row.dealDiscount != null)
+        .sort((a, b) => (b.dealDiscount ?? 0) - (a.dealDiscount ?? 0))
+        .slice(0, 10),
+    [rows],
   );
 
   const total = Object.values(weights).reduce((a, b) => a + b, 0);
@@ -93,6 +111,32 @@ export function RankingBoard({ rows }: { rows: BoardRow[] }) {
                 exportar csv
               </a>
             </div>
+            {deals.length > 0 && (
+              <section className="mb-8 border border-accent/50 p-4">
+                <h2 className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+                  melhores ofertas agora
+                </h2>
+                <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-paper-night/50">
+                  10% ou mais abaixo da FIPE · fora de leilão · com link e data
+                </p>
+                <ul className="mt-3 divide-y divide-paper-night/10">
+                  {deals.map((row) => (
+                    <li key={row.id} className="flex items-baseline justify-between gap-3 py-2">
+                      <Link
+                        href={`/analise/${row.id}`}
+                        className="min-w-0 truncate font-mono text-[11px] hover:text-accent"
+                      >
+                        {row.brand} {row.model} {row.year}
+                      </Link>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                        {brl(row.dealPrice)}{" "}
+                        <span className="text-accent">−{row.dealDiscount}%</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <ol>
             {ranked.map((row, i) => (
               <li

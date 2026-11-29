@@ -31,6 +31,18 @@ export async function enqueue(ip: string, payload: AnalysisInput) {
 
 /** Verificação de preço que falhou volta a tentar em 10 min. */
 export async function enqueuePriceRetry(ip: string, analysisId: number, attempts: number) {
+  // Um retry por análise: sem isso, cada falha horária empilha outra pendência.
+  const [pending] = await db()
+    .select({ id: analysisQueue.id })
+    .from(analysisQueue)
+    .where(
+      sql`${analysisQueue.kind} = 'price'
+        and ${analysisQueue.status} in ('pending', 'running')
+        and ${analysisQueue.payload}->>'analysisId' = ${String(analysisId)}`,
+    )
+    .limit(1);
+  if (pending) return pending.id;
+
   const [row] = await db()
     .insert(analysisQueue)
     .values({
@@ -42,6 +54,25 @@ export async function enqueuePriceRetry(ip: string, analysisId: number, attempts
     })
     .returning({ id: analysisQueue.id });
   return row.id;
+}
+
+/**
+ * Faxina da fila de preço: uma pendência por análise e nada parado há mais de
+ * 6h (retry é agendado para 10 min, então pendência velha é fantasma).
+ */
+export async function sweepPriceQueue() {
+  await db().execute(sql`
+    update analysis_queue set status = 'failed', error = 'duplicata', finished_at = now()
+    where kind = 'price' and status = 'pending' and id not in (
+      select max(id) from analysis_queue
+      where kind = 'price' and status = 'pending'
+      group by payload->>'analysisId'
+    )
+  `);
+  await db().execute(sql`
+    update analysis_queue set status = 'failed', error = 'expirado', finished_at = now()
+    where kind = 'price' and status = 'pending' and created_at < now() - interval '6 hours'
+  `);
 }
 
 export async function pendingQueue() {

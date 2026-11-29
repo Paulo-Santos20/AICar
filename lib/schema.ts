@@ -76,11 +76,12 @@ export const analyses = pgTable("analyses", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
 });
 
-/** Linha única (id=1): quando o ranking foi recalculado pela última vez. */
+/** Linha única (id=1): quando o ranking foi recalculado e os pesos escolhidos. */
 export const rankingState = pgTable("ranking_state", {
   id: integer("id").primaryKey(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   detail: text("detail"),
+  weights: jsonb("weights").$type<Weights>(),
 });
 
 export const scores = pgTable(

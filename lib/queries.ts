@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { analyses, analysisQueue, cars, offers, runs, scores, type Completeness } from "./schema";
-import { carGroupKey, isManualCar } from "./pure";
+import { carGroupKey, dealDiscount, isManualCar } from "./pure";
 import { composite, priceScore } from "./ranking";
 
 export type CarRow = typeof cars.$inferSelect;
@@ -178,6 +178,39 @@ export async function getAnalysis(id: number) {
     runs: runRows,
     price: priceOf(row.a),
   };
+}
+
+export type BestDeal = { analysisId: number; price: number; discount: number };
+
+/** Melhor oferta (10%+ abaixo da FIPE, fora de leilão) por análise. */
+export async function bestDeals(ids: number[]): Promise<Map<number, BestDeal>> {
+  const out = new Map<number, BestDeal>();
+  if (!ids.length) return out;
+  const rows = await db()
+    .select({ analysisId: offers.analysisId, price: offers.price, fipe: analyses.fipePrice })
+    .from(offers)
+    .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+    .where(
+      and(
+        inArray(offers.analysisId, ids),
+        inArray(offers.kind, ["grounding", "manual"]),
+        eq(offers.auction, false),
+        sql`${offers.url} is not null`,
+      ),
+    );
+  for (const row of rows) {
+    const discount = dealDiscount(row.price, row.fipe);
+    if (discount == null) continue;
+    const current = out.get(row.analysisId);
+    if (!current || discount > current.discount) {
+      out.set(row.analysisId, {
+        analysisId: row.analysisId,
+        price: row.price as number,
+        discount,
+      });
+    }
+  }
+  return out;
 }
 
 export async function runningCount() {

@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./db";
 import { brl } from "./format";
 import {
@@ -14,18 +14,21 @@ import {
   type CarCondition,
 } from "./pure";
 import { offerMedian } from "./ranking";
-import { claimJobs, enqueuePriceRetry, finishJob } from "./queue";
+import { claimJobs, enqueuePriceRetry, finishJob, sweepPriceQueue } from "./queue";
+import {
+  cleanAds,
+  isListingPage,
+  napistaListings,
+  olxListings,
+  type ScrapedAd,
+} from "./scrape";
 import { webSearch, type SearchHit } from "./search";
 import { analysisQueue, analyses, cars, offers as offersTable, runs } from "./schema";
 
 const MAX_RETRIES = 3;
-// Uma busca por domínio: com `prefer` e todos os sites o Tavily ignorava o
-// `site:` e devolvia quase só OLX; `restrict` garante a rotação real.
+// Tavily só como complemento (Webmotors/ML/Napista antigo): 1 crédito por carro.
 const DOMAINS = [
-  "olx.com.br",
   "webmotors.com.br",
-  "vrcatalogo.com.br",
-  "vrveiculos.com.br",
   "mercadolivre.com.br",
   "napista.com.br",
   "mobiauto.com.br",
@@ -42,12 +45,71 @@ const SEARCHES: { term: string; condition: CarCondition }[] = [
   { term: "seminovo", condition: "seminovo" },
   { term: "zero km", condition: "novo" },
 ];
+// Teto por site: nenhum anúncio sozinho domina a mediana.
+const MAX_PER_SOURCE: Record<string, number> = {
+  "olx.com.br": 4,
+  "napista.com.br": 6,
+  "webmotors.com.br": 1,
+};
+
+function sourceOf(host: string) {
+  const clean = host.replace(/^www\./, "");
+  return clean.endsWith("olx.com.br") ? "olx.com.br" : clean;
+}
+
+type Candidate = ScrapedAd;
+
+/** Complemento Tavily: 1 busca, 1 site, condição rotativa. */
+async function tavilyCandidates(
+  car: { brand: string; model: string; year: number },
+  fipe: number | null,
+  analysisId: number,
+  hour: number,
+): Promise<Candidate[]> {
+  const site = DOMAINS[(analysisId + hour) % DOMAINS.length];
+  const { term, condition } = SEARCHES[(analysisId + hour) % SEARCHES.length];
+  const area = AREAS[hour % AREAS.length];
+  const query = `${car.brand} ${car.model} ${car.year} ${term} preço anúncio loja ${area}`;
+  const hits: SearchHit[] = await webSearch(query, 10, {
+    domains: [site],
+    // Tavily devolve 0 resultados com country + include_domains_mode=restrict.
+    maxAgeHours: 24,
+    rawContent: true,
+  });
+
+  const out: Candidate[] = [];
+  for (const hit of hits) {
+    const url = canonicalUrl(hit.url);
+    if (!url) continue;
+    const host = sourceOf(new URL(url).hostname);
+    if (!DOMAINS.some((d) => host.endsWith(d))) continue;
+    // Tabela FIPE é referência, não anúncio de loja.
+    if (/tabela-fipe|fipe\./i.test(url)) continue;
+    const text = `${hit.title} ${hit.content}`;
+    if (isAggregator(`${hit.title} ${hit.url}`)) continue;
+    if (!offerMatchesCar(car, text, hit.title)) continue;
+    const price = priceForListing(text, car.model, fipe) ?? priceForListing(hit.raw ?? "", car.model, fipe);
+    if (!plausiblePrice(price, fipe)) continue;
+    const mileageKm = mileageFromText(text) ?? mileageFromText(hit.raw ?? "");
+    out.push({
+      title: hit.title.slice(0, 180) || `Anúncio ${condition}`,
+      price: price as number,
+      url,
+      source: host,
+      mileageKm,
+      condition: priceCondition(text, condition, mileageKm),
+      auction: isAuction(text),
+      promotion: isPromotion(text),
+      year: null,
+    });
+  }
+  return out;
+}
 
 /**
- * Uma verificação de preço: três buscas Tavily (usado, seminovo e 0 km) nos
- * sites pedidos, região de Recife, trocando as ofertas buscadas da análise.
- * Ofertas manuais sobrevivem ao refresh e voltam para a mediana a cada hora.
- * Leilões são guardados como informação, mas ficam fora da mediana.
+ * Uma verificação de preço: OLX e Napista direto (sem crédito), Tavily como
+ * complemento. As ofertas da análise são trocadas; as manuais sobrevivem e
+ * voltam para a mediana. Leilões ficam guardados, mas fora da mediana.
  */
 export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
   const [row] = await db()
@@ -58,106 +120,116 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     .limit(1);
   if (!row) throw new Error("análise não encontrada");
 
+  const car = { brand: row.c.brand, model: row.c.model, year: row.c.year };
+  const fipe = row.a.fipePrice;
+  const hour = new Date().getUTCHours();
+
   try {
     const errors: unknown[] = [];
-    const area = AREAS[new Date().getUTCHours() % AREAS.length];
-    const groups = await Promise.all(
-      SEARCHES.map(async ({ term, condition }, i) => {
-        // Cada condição mira um site diferente: três domínios por verificação.
-        const site = DOMAINS[(analysisId + i * 2) % DOMAINS.length];
-        const query = `${row.c.brand} ${row.c.model} ${row.c.year} ${term} preço anúncio loja ${area}`;
-        try {
-          return {
-            condition,
-            hits: await webSearch(query, 10, {
-              domains: [site],
-              // Tavily devolve 0 resultados com country + include_domains_mode=restrict.
-              maxAgeHours: 24,
-              rawContent: true,
-            }),
-          };
-        } catch (err) {
-          errors.push(err);
-          return { condition, hits: [] as SearchHit[] };
-        }
-      }),
-    );
+    const [olx, napista, tavily] = await Promise.allSettled([
+      olxListings(car),
+      napistaListings(car),
+      tavilyCandidates(car, fipe, analysisId, hour),
+    ]);
+    const candidates: Candidate[] = [];
+    const results = [olx, napista, tavily];
+    const sourcesOk = results.some((result) => result.status === "fulfilled");
+    for (const result of results) {
+      if (result.status === "fulfilled") candidates.push(...result.value);
+      else errors.push(result.reason);
+    }
+
+    // Com anúncios reais suficientes, página de listagem não entra na mediana.
+    const real = cleanAds(candidates, car, fipe).filter((c) => !isListingPage(c.url));
+    const usable = real.length >= 2 ? real : cleanAds(candidates, car, fipe);
 
     const seen = new Set<string>();
-    const perDomain = new Map<string, number>();
+    const perSource = new Map<string, number>();
     const fresh: (typeof offersTable.$inferInsert)[] = [];
-    for (const group of groups) {
-      let picked = 0;
-      for (const hit of group.hits) {
-        if (picked >= 3) break; // 3 por condição: nenhum site domina a mediana.
-        const url = canonicalUrl(hit.url);
-        if (!url || seen.has(url)) continue;
-        const host = new URL(url).hostname.replace(/^www\./, "");
-        if (!DOMAINS.some((d) => host.endsWith(d))) continue;
-        // Tabela FIPE é referência, não anúncio de loja.
-        if (/tabela-fipe|fipe\./i.test(url)) continue;
-        const text = `${hit.title} ${hit.content}`;
-        if (isAggregator(`${hit.title} ${hit.url}`)) continue;
-        if (!offerMatchesCar({ model: row.c.model, year: row.c.year }, text, hit.title)) continue;
-        const price =
-          priceForListing(text, row.c.model, row.a.fipePrice) ??
-          priceForListing(hit.raw ?? "", row.c.model, row.a.fipePrice);
-        if (!plausiblePrice(price, row.a.fipePrice)) continue;
-        if ((perDomain.get(host) ?? 0) >= 1) continue; // no máximo 1 oferta por site.
-        seen.add(url);
-        picked++;
-        perDomain.set(host, (perDomain.get(host) ?? 0) + 1);
-        const mileageKm = mileageFromText(text) ?? mileageFromText(hit.raw ?? "");
-        const condition = priceCondition(text, group.condition, mileageKm);
-        fresh.push({
-          analysisId,
-          title: hit.title.slice(0, 180) || `Anúncio ${condition}`,
-          price,
-          url: hit.url,
-          source: host,
-          condition,
-          mileageKm,
-          auction: isAuction(text),
-          promotion: isPromotion(text),
-          kind: "grounding",
-          verified: true,
-          capturedAt: new Date(),
-        });
-      }
+    for (const ad of usable) {
+      const url = canonicalUrl(ad.url);
+      if (!url || seen.has(url)) continue;
+      const cap = MAX_PER_SOURCE[ad.source] ?? 1;
+      if ((perSource.get(ad.source) ?? 0) >= cap) continue;
+      seen.add(url);
+      perSource.set(ad.source, (perSource.get(ad.source) ?? 0) + 1);
+      fresh.push({
+        analysisId,
+        title: ad.title,
+        price: ad.price,
+        url,
+        source: ad.source,
+        condition: ad.condition,
+        mileageKm: ad.mileageKm,
+        auction: ad.auction,
+        promotion: ad.promotion,
+        kind: "grounding",
+        verified: true,
+        capturedAt: new Date(),
+      });
     }
-    const offers = fresh;
-    const manual = await db()
+
+    const existing = await db()
       .select({
+        id: offersTable.id,
+        title: offersTable.title,
+        url: offersTable.url,
         price: offersTable.price,
         auction: offersTable.auction,
         source: offersTable.source,
+        kind: offersTable.kind,
+        promotion: offersTable.promotion,
+        mileageKm: offersTable.mileageKm,
       })
       .from(offersTable)
-      .where(and(eq(offersTable.analysisId, analysisId), eq(offersTable.kind, "manual")));
-    if (!offers.length && !manual.length) {
-      throw (errors[0] as Error) ?? new Error("nenhum preço usado/seminovo/0 km encontrado na busca");
-    }
-
-    const auctions = offers.filter((o) => o.auction).length;
-    const promos = offers.filter((o) => o.promotion).length;
-    const withKm = offers.filter((o) => o.mileageKm != null).length;
-    const sites = [...new Set(fresh.map((o) => o.source))].join("/") || "nenhum";
-    const marketMedian = offerMedian([...offers, ...manual], row.a.fipePrice);
-    const prior = row.a.completeness;
-    const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
+      .where(and(eq(offersTable.analysisId, analysisId), ne(offersTable.kind, "fipe")));
+    const manual = existing.filter((o) => o.kind === "manual");
+    // Ofertas antigas que não passam no filtro atual (versão errada/página de
+    // listagem) não voltam para a mediana nem para a ficha.
+    const kept = existing.filter(
+      (o) =>
+        o.kind === "manual" ||
+        (offerMatchesCar(car, o.title, o.title) && !isListingPage(o.url)),
+    );
+    const freshUrls = new Set(fresh.map((o) => canonicalUrl(o.url ?? null)).filter(Boolean));
+    const stale = existing.filter((o) => o.kind !== "manual" && !kept.includes(o));
+    // Anúncio novo substitui o antigo de mesmo link; os demais ficam (fonte
+    // diversa não deve desaparecer só porque a Napista respondeu desta vez).
+    const replaced = existing.filter(
+      (o) => o.kind !== "manual" && o.url && freshUrls.has(canonicalUrl(o.url)),
+    );
+    const removed = [...new Set([...stale, ...replaced])];
+    const retained = existing.filter((o) => !removed.includes(o));
     const now = new Date();
 
+    // Só falha de rede em todas as fontes justifica retry; mercado sem versão
+    // compatível é resposta válida (a mediana cai para a FIPE).
+    if (!fresh.length && !kept.length && !sourcesOk) {
+      throw (errors[0] as Error) ?? new Error("nenhum anúncio encontrado nas fontes");
+    }
+
+    // Sem anúncio novo, mantém o que já havia (não apaga dado bom por falha de site).
+    const medianOffers = [...fresh, ...retained];
+    const auctions = medianOffers.filter((o) => o.auction).length;
+    const promos = medianOffers.filter((o) => o.promotion).length;
+    const withKm = medianOffers.filter((o) => o.mileageKm != null).length;
+    const sites = [...new Set(medianOffers.map((o) => o.source).filter(Boolean))].join("/") || "nenhum";
+    const marketMedian = offerMedian(medianOffers, fipe) ?? fipe;
+    const prior = row.a.completeness;
+    const missing = (prior?.missing ?? []).filter((m) => m !== "nenhuma oferta com URL");
+
     await db().transaction(async (tx) => {
-      await tx
-        .delete(offersTable)
-        .where(
-          and(
-            eq(offersTable.analysisId, analysisId),
-            ne(offersTable.kind, "fipe"),
-            ne(offersTable.kind, "manual"),
-          ),
-        );
-      await tx.insert(offersTable).values(offers);
+      if (removed.length) {
+        await tx
+          .delete(offersTable)
+          .where(
+            inArray(
+              offersTable.id,
+              removed.map((o) => o.id),
+            ),
+          );
+      }
+      if (fresh.length) await tx.insert(offersTable).values(fresh);
       await tx
         .update(analyses)
         .set({
@@ -166,7 +238,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
           status: row.a.status === "partial" && missing.length === 0 ? "complete" : row.a.status,
           completeness: {
             criteria: prior?.criteria ?? "—",
-            offers: `${offers.length + manual.length}/${offers.length + manual.length}`,
+            offers: `${medianOffers.length}/${medianOffers.length}`,
             missing,
           },
           errorReason: missing.length ? missing.join("; ") : null,
@@ -185,18 +257,18 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         );
       await tx.insert(runs).values({
         analysisId,
-        provider: "tavily",
-        status: "ok",
-        detail: `usado/seminovo/0km · ${offers.length} anúncio(s) · ${manual.length} manual(is) na mediana · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · sites ${sites} · mediana ${brl(marketMedian)} · ${area}`,
+        provider: "precos",
+        status: errors.length ? "partial" : "ok",
+        detail: `${fresh.length ? "coleta" : "sem anúncio novo"} · ${fresh.length} anúncio(s) · ${manual.length} manual(is) · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · sites ${sites} · mediana ${brl(marketMedian)}${errors.length ? ` · ${errors.length} fonte(s) fora` : ""}`,
       });
     });
     return marketMedian;
   } catch (err) {
     await db().insert(runs).values({
       analysisId,
-      provider: "tavily",
+      provider: "precos",
       status: "failed",
-      errorCode: "tavily",
+      errorCode: "precos",
       httpStatus: (err as Error & { status?: number }).status ?? null,
       detail: `preço: ${(err as Error).message}`.slice(0, 300),
     });
@@ -208,18 +280,22 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
   }
 }
 
-/** Job horário: um carro por vez, o mais antigo sem checagem nas últimas 24h. */
-export async function runPriceChecks(limit = 1) {
+/**
+ * Job horário: os carros checados há mais tempo, em lote (PRICE_BATCH, 1–8).
+ * 3 por hora cobre a base inteira em ~24h.
+ */
+export async function runPriceChecks(limit = 3) {
+  const batch = Math.min(Math.max(Math.trunc(limit), 1), 8);
   const rows = await db()
     .select({ id: analyses.id })
     .from(analyses)
     .where(
       sql`${analyses.status} in ('complete', 'partial')
         and (${analyses.lastPriceCheckAt} is null
-          or ${analyses.lastPriceCheckAt} < now() - interval '24 hours')`,
+          or ${analyses.lastPriceCheckAt} < now() - interval '20 hours')`,
     )
     .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id)
-    .limit(limit);
+    .limit(batch);
 
   const out = { checked: 0, failed: 0, ids: [] as number[] };
   await Promise.allSettled(
@@ -238,6 +314,7 @@ export async function runPriceChecks(limit = 1) {
 
 /** Chamado pelo cron de 10 min; processa só as verificações que falharam. */
 export async function processPriceRetries(limit = 3) {
+  await sweepPriceQueue();
   const claimed = await claimJobs("price", limit);
   const out = { processed: 0, failed: 0, ids: [] as number[] };
 

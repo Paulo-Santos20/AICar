@@ -12,6 +12,7 @@ import {
   familyName,
   isAggregator,
   isAuction,
+  isDeal,
   isPromotion,
   matchCarLabel,
   mileageBandFromKm,
@@ -40,6 +41,7 @@ import {
 } from "./pure.ts";
 import { csvCell, exportUrl, parseWeights, toCsv } from "./export.ts";
 import { detailsPrompt, RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
+import { isListingPage, parseNapistaItems, parseOlxCards } from "./scrape.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
   const original = process.env.GEMINI_KEYS;
@@ -130,6 +132,38 @@ test("só entra o anúncio da versão pedida; agregador e preço-chamariz fora",
   assert.equal(offerMatchesCar(etios, "Etios X Sedan 1.3 Aut. 2021 usado"), false);
   assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2019 usado"), false);
   assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2022 usado"), true);
+  // "Onix Plus" e "Onix 1.0 Turbo Auto" não são o Onix hatch manual pedido.
+  const onixMec = { model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 };
+  assert.equal(
+    offerMatchesCar(onixMec, "", "Chevrolet Onix Hatch 1.0 12V Flex Mec. 4P 2021"),
+    true,
+  );
+  assert.equal(
+    offerMatchesCar(onixMec, "", "Chevrolet Onix Plus 1.0 Turbo Ltz 2021"),
+    false,
+  );
+  assert.equal(
+    offerMatchesCar(onixMec, "", "Chevrolet Onix 1.0 Turbo Premier Auto 2021"),
+    false,
+  );
+  assert.equal(
+    offerMatchesCar({ model: "COROLLA XEI 2.0 Flex 16V Aut.", year: 2021 }, "", "Toyota Corolla Cross XRE 2021"),
+    false,
+  );
+  // Acabamento é parte da versão: Highline não é Comfortline, Allure não é Like.
+  const nivus = { model: "Nivus Highline 1.0 200 TSI Flex Aut.", year: 2023 };
+  assert.equal(
+    offerMatchesCar(nivus, "", "Volkswagen Nivus 1.0 200 Tsi Highline Auto 2023"),
+    true,
+  );
+  assert.equal(
+    offerMatchesCar(nivus, "", "Volkswagen Nivus 1.0 200 Tsi Comfortline Auto 2023"),
+    false,
+  );
+  assert.equal(
+    offerMatchesCar({ model: "208 Allure 1.0 Turbo Flex 5p Aut.", year: 2024 }, "", "Peugeot 208 1.0 Like 2024"),
+    false,
+  );
   // O título é o anúncio, não o texto agregado da página da loja.
   assert.equal(
     offerMatchesCar(
@@ -446,4 +480,72 @@ test("chave do chat é estável e troca a ordem do comparativo não muda a conve
   assert.deepEqual(chatIds("analise", ["7"]), [7]);
   assert.equal(chatIds("analise", ["7", "8"]), null);
   assert.equal(chatIds("comparativo", ["7"]), null);
+});
+
+test("scraper da OLX lê título, preço, km e promoção do card", () => {
+  const html = `
+    <section class="olx-adcard">
+      <a data-testid="adcard-link" class="olx-adcard__link"
+         title="Toyota Yaris XL 1.3 Flex 16V 5P Aut. 2020"
+         href="https://pe.olx.com.br/grande-recife/autos-e-pecas/carros-vans-e-utilitarios/toyota-yaris-xl-1-3-flex-16v-5p-aut-2020-1532241557">
+        <h2>Toyota Yaris XL 1.3 Flex 16V 5P Aut. 2020</h2>
+      </a>
+      <div class="olx-adcard__detail" aria-label="32356 quilômetros rodados"></div>
+      <p>Reduziu o preço</p><span>R$ 75.900</span>
+    </section>`;
+  const [ad] = parseOlxCards(html);
+  assert.equal(ad.title, "Toyota Yaris XL 1.3 Flex 16V 5P Aut. 2020");
+  assert.equal(ad.price, 75_900);
+  assert.equal(ad.mileageKm, 32_356);
+  assert.equal(ad.year, 2020);
+  assert.equal(ad.source, "olx.com.br");
+  assert.equal(ad.promotion, true);
+  assert.equal(ad.auction, false);
+  assert.deepEqual(parseOlxCards("<html>sem card</html>"), []);
+});
+
+test("scraper da Napista lê o JSON-LD da busca", () => {
+  const item = {
+    "@type": "Vehicle",
+    "@id": "https://napista.com.br/anuncios/a79ef1fb-143e-4ea1-8a94-a86b8dcc4fdb",
+    name: "Toyota Yaris 1.3 Xl Plus Tech Cvt",
+    modelDate: "2019",
+    mileageFromOdometer: "94000 KMT",
+    itemCondition: "UsedCondition",
+    offers: [{ priceSpecification: { price: "65990" } }],
+  };
+  const html = `<script type="application/ld+json">${JSON.stringify({
+    "@type": "SearchResultsPage",
+    mainEntity: { itemListElement: [item] },
+  })}</script>`;
+  const [ad] = parseNapistaItems(html);
+  assert.equal(ad.price, 65_990);
+  assert.equal(ad.mileageKm, 94_000);
+  assert.equal(ad.year, 2019);
+  assert.equal(ad.source, "napista.com.br");
+  assert.equal(ad.condition, "usado");
+  assert.deepEqual(parseNapistaItems("<html>sem json-ld</html>"), []);
+});
+
+test("página de listagem não é confundida com anúncio", () => {
+  assert.equal(
+    isListingPage("https://pe.olx.com.br/grande-recife/autos-e-pecas/toyota-yaris-xl-1532241557"),
+    false,
+  );
+  assert.equal(isListingPage("https://www.olx.com.br/autos-e-pecas/carros/estado-pe"), true);
+  assert.equal(isListingPage("https://napista.com.br/anuncios/a79ef1fb"), false);
+  assert.equal(isListingPage("https://napista.com.br/busca/pe/recife/toyota/yaris"), true);
+  assert.equal(isListingPage("https://www.webmotors.com.br/comprar/toyota/etios/2020/82714514"), false);
+  assert.equal(isListingPage("https://www.webmotors.com.br/carros/estoque/toyota/etios"), true);
+  assert.equal(isListingPage("https://lista.mercadolivre.com.br/toyota-yaris-2020"), true);
+});
+
+test("oferta muito boa fica entre 80% e 90% da FIPE", () => {
+  const fipe = 100_000;
+  assert.equal(isDeal(79_000, fipe), false);
+  assert.equal(isDeal(80_000, fipe), true);
+  assert.equal(isDeal(90_000, fipe), true);
+  assert.equal(isDeal(91_000, fipe), false);
+  assert.equal(isDeal(null, fipe), false);
+  assert.equal(isDeal(90_000, null), false);
 });

@@ -10,6 +10,7 @@ import { exportUrl } from "@/lib/export";
 import {
   cleanDetails,
   consumoLabel,
+  dealDiscount,
   desempenhoLabel,
   mileageBandLabel,
   OFFER_STATES,
@@ -322,7 +323,9 @@ export default async function AnalysisPage({
                 </tr>
               </thead>
               <tbody>
-                {offers.map((offer) => (
+                {offers.map((offer) => {
+                  const discount = offer.auction || !offer.url ? null : dealDiscount(offer.price, analysis.fipePrice);
+                  return (
                   <tr
                     key={offer.id}
                     className={`border-b border-rule ${offer.verified ? "" : "border-dashed opacity-70"}`}
@@ -353,6 +356,9 @@ export default async function AnalysisPage({
                     </td>
                     <td className="whitespace-nowrap py-2 pr-3 text-right">
                       {brl(offer.price)}
+                      {discount != null && (
+                        <span className="ml-2 text-accent">−{discount}%</span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap py-2 pr-3 text-ink-2">
                       {dateTimeBR(offer.capturedAt)}
@@ -372,7 +378,8 @@ export default async function AnalysisPage({
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

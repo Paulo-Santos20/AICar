@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { brl, dateBR } from "@/lib/format";
@@ -8,6 +8,7 @@ import { exportUrl } from "@/lib/export";
 import { consumoLabel, desempenhoLabel, sourceHref, type CarDetails } from "@/lib/pure";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
 import { Verdict, type VerdictText } from "./Verdict";
+import { useWeights } from "./useWeights";
 
 export type CompareOffer = {
   title: string;
@@ -43,6 +44,7 @@ type Props = {
   selected: { a: string; b: string };
   pair: [CompareCar, CompareCar] | null;
   verdict: VerdictText | null;
+  initialWeights?: Record<string, number> | null;
 };
 
 function tone(score: number | undefined) {
@@ -59,10 +61,10 @@ function priceNote(car: CompareCar) {
   )}, 5 no teto.${auctions ? ` ${auctions} leilão fora da mediana.` : ""}`;
 }
 
-export function CompareBoard({ options, selected, pair, verdict }: Props) {
+export function CompareBoard({ options, selected, pair, verdict, initialWeights }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [weights, setWeights] = useState<Record<string, number>>({ ...DEFAULT_WEIGHTS });
+  const [weights, setWeights] = useWeights(initialWeights);
   const [a, b] = pair ?? [];
 
   const scoreA = a ? composite(a.scores, weights) : 0;

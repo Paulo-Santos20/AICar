@@ -3,7 +3,8 @@ import { RefreshRanking } from "@/components/RefreshRanking";
 import { RankingBoard, type BoardRow } from "@/components/RankingBoard";
 import { db } from "@/lib/db";
 import { dateTimeBR } from "@/lib/format";
-import { analyzedCars, groupAnalyzedCars } from "@/lib/queries";
+import { analyzedCars, bestDeals, groupAnalyzedCars } from "@/lib/queries";
+import { cleanWeights } from "@/lib/ranking";
 import { rankingState } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +12,11 @@ export const dynamic = "force-dynamic";
 export default async function RankingPage() {
   let rows: BoardRow[] = [];
   let updatedAt: Date | null = null;
+  let weights = cleanWeights();
   try {
     const [state] = await db().select().from(rankingState).where(eq(rankingState.id, 1)).limit(1);
     updatedAt = state?.updatedAt ?? null;
+    weights = cleanWeights(state?.weights ?? undefined);
     rows = groupAnalyzedCars(await analyzedCars())
       .filter((row) => row.analysis.status === "complete" || row.analysis.status === "partial")
       .map((row) => ({
@@ -24,7 +27,15 @@ export default async function RankingPage() {
         repeatCount: row.repeatCount,
         price: row.price,
         scores: row.scores,
+        dealPrice: null,
+        dealDiscount: null,
       }));
+    const deals = await bestDeals(rows.map((row) => row.id));
+    rows = rows.map((row) => ({
+      ...row,
+      dealPrice: deals.get(row.id)?.price ?? null,
+      dealDiscount: deals.get(row.id)?.discount ?? null,
+    }));
   } catch {
     rows = [];
   }
@@ -43,7 +54,7 @@ export default async function RankingPage() {
           <RefreshRanking />
         </div>
       </div>
-      <RankingBoard rows={rows} />
+      <RankingBoard rows={rows} initialWeights={weights} />
     </div>
   );
 }

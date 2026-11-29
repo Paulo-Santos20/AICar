@@ -1,10 +1,14 @@
+import { eq } from "drizzle-orm";
 import { AiChat } from "@/components/AiChat";
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
 import type { VerdictText } from "@/components/Verdict";
 import { chatKey } from "@/lib/chat";
 import { loadChatHistory } from "@/lib/chat-store";
+import { db } from "@/lib/db";
 import { cleanDetails } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
+import { cleanWeights } from "@/lib/ranking";
+import { rankingState } from "@/lib/schema";
 import { readVerdict } from "@/lib/verdict-store";
 
 export const dynamic = "force-dynamic";
@@ -63,8 +67,15 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   let pair: [CompareCar, CompareCar] | null = null;
   let verdict: VerdictText | null = null;
   let dbError: string | null = null;
+  let weights = cleanWeights();
 
   try {
+    const [state] = await db()
+      .select({ weights: rankingState.weights })
+      .from(rankingState)
+      .where(eq(rankingState.id, 1))
+      .limit(1);
+    weights = cleanWeights(state?.weights ?? undefined);
     const rows = groupAnalyzedCars(await analyzedCars()).filter(
       (r) => r.analysis.status === "complete" || r.analysis.status === "partial",
     );
@@ -121,6 +132,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
           selected={{ a: validA ? String(validA) : "", b: validB ? String(validB) : "" }}
           pair={pair}
           verdict={verdict}
+          initialWeights={weights}
         />
 
         {pair && key && (

@@ -1,6 +1,6 @@
 import { dateTimeBR } from "@/lib/format";
 import { parseWeights, toCsv } from "@/lib/export";
-import { cleanDetails } from "@/lib/pure";
+import { cleanDetails, isDeal } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
 import { CRITERIA, composite } from "@/lib/ranking";
 
@@ -45,6 +45,7 @@ const HEADER = [
   "pontos_ruins",
   "resumo",
   "ofertas_dominios",
+  "ofertas_destaque",
   "ofertas",
   "atualizado_em",
 ];
@@ -100,6 +101,11 @@ function carRow(pos: number, row: Row, weights: Record<string, number>) {
     details?.observacoes?.ruins.join(" · ") ?? "",
     meta.summary ?? "",
     [...new Set(offers.map((o) => o.source).filter(Boolean))].join(" / ") || "n/d",
+    offers
+      .filter((o) => isDeal(o.price, analysis.fipePrice) && !o.auction && o.url)
+      .sort((a, b) => (a.price as number) - (b.price as number))
+      .map((o) => [o.title, o.price ?? "s/ preço", o.source ?? "", o.url].join(" | "))
+      .join(" / "),
     offers
       .map((o) =>
         [

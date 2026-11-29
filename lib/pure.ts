@@ -36,9 +36,65 @@ export function plausiblePrice(price: number | null, fipe: number | null) {
   return price >= fipe * 0.8 && price <= fipe * 1.25;
 }
 
+/** Oferta muito boa: pelo menos 10% abaixo da FIPE, dentro da faixa plausível. */
+export function isDeal(price: number | null | undefined, fipe: number | null | undefined) {
+  if (!price || !fipe || fipe <= 0) return false;
+  return price >= fipe * 0.8 && price <= fipe * 0.9;
+}
+
+/** Desconto sobre a FIPE em pontos percentuais inteiros (12 = 12% abaixo). */
+export function dealDiscount(price: number | null | undefined, fipe: number | null | undefined) {
+  if (!isDeal(price, fipe)) return null;
+  return Math.round((1 - (price as number) / (fipe as number)) * 100);
+}
+
 /** Página de busca por ano/faixa ("até 2021", "preço até 150 mil") não é anúncio. */
 export function isAggregator(text: string) {
   return /pre[çc]oate|at[ée][.\s-]*20\d{2}|a partir de r\$|comprar carro[^.]*at[ée]/i.test(text);
+}
+
+/** Câmbio no título do anúncio: "Aut.", "Auto", "Automático", "CVT", "Mec.", "Manual". */
+const AUTO_GEARBOX = /(^|[^a-z])(aut|cvt|auto|autom[aá]tic[oa]s?)([^a-z]|$)/i;
+const MANUAL_GEARBOX = /(^|[^a-z])(mec|manual)([^a-z]|$)/i;
+
+/** Variantes que mudam o carro: "Onix Plus" não é "Onix", "Corolla Cross" não é "Corolla". */
+const VARIANT_TOKENS = ["plus", "cross", "track", "cabine", "pickup", "pick-up", "sedan", "sed."];
+
+/** Palavras que aparecem em qualquer versão e não identificam acabamento. */
+const GENERIC_TOKENS = new Set([
+  "hatch",
+  "sed",
+  "flex",
+  "flexpower",
+  "aut",
+  "automatico",
+  "automatica",
+  "mec",
+  "manual",
+  "turbo",
+  "tsi",
+  "tb",
+  "mpi",
+  "msi",
+  "gdi",
+  "vvt",
+  "total",
+  "power",
+]);
+
+function hasToken(text: string, token: string) {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(text);
+}
+
+/** Acabamento da versão pedida (Highline, Allure, LTZ…), sem família/motor/câmbio. */
+function trimTokens(model: string) {
+  const family = new Set(carFamily(null, model).toLowerCase().split(/\s+/));
+  return model
+    .toLowerCase()
+    .replace(/\b\d[\d.]*\b/g, " ")
+    .split(/[^a-zà-ÿ]+/)
+    .filter((token) => token.length >= 2 && !family.has(token) && !GENERIC_TOKENS.has(token));
 }
 
 /** Anúncio tem que ser da mesma família, ano (±1), motor e câmbio da versão pedida. */
@@ -51,11 +107,22 @@ export function offerMatchesCar(
   const headline = (title || text).toLowerCase();
   const model = car.model.toLowerCase();
   if (!headline.includes(model.split(" ")[0])) return false;
-  const wantsAuto = /\baut\b|\bcvt\b/.test(model);
-  const wantsManual = /\bmec\b|\bmanual\b/.test(model);
-  const hasManual = /\bmec\b|\bmanual\b/.test(headline);
-  const hasAuto = /\baut\b|\bcvt\b/.test(headline);
-  if (wantsManual && !hasManual && hasAuto) return false;
+  // Versão diferente (Plus/Cross/Sedan) é outro carro, mesmo com o mesmo motor.
+  if (title) {
+    for (const token of VARIANT_TOKENS) {
+      if (hasToken(headline, token) && !hasToken(model, token)) return false;
+    }
+    // Acabamento diferente (Highline × Comfortline, Allure × Like) muda o preço.
+    const words = headline.split(/[^a-zà-ÿ]+/).filter(Boolean);
+    for (const token of trimTokens(model)) {
+      if (!words.some((word) => word.startsWith(token))) return false;
+    }
+  }
+  const wantsAuto = AUTO_GEARBOX.test(model);
+  const wantsManual = MANUAL_GEARBOX.test(model);
+  const hasManual = MANUAL_GEARBOX.test(headline);
+  const hasAuto = AUTO_GEARBOX.test(headline);
+  if (wantsManual && hasAuto && !hasManual) return false;
   if (wantsAuto && hasManual && !hasAuto) return false;
   const engine = model.match(/\b\d\.\d\b/)?.[0];
   const titleEngine = headline.match(/\b\d\.\d\b/)?.[0];
@@ -160,7 +227,9 @@ export function isAuction(text: string) {
 }
 
 export function isPromotion(text: string) {
-  return /promo[cç][aã]o|desconto|oferta|pre[cç]o baix|baixa de pre[cç]o/i.test(text);
+  return /promo[cç][aã]o|desconto|oferta|pre[cç]o baix|baixa de pre[cç]o|reduziu o pre[cç]o|baixou o pre[cç]o/i.test(
+    text,
+  );
 }
 
 /** Completude salva como "9/9" em analyses.completeness.criteria. */
