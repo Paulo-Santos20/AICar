@@ -2,7 +2,6 @@ import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { analyses, analysisQueue, cars, offers, runs, scores, type Completeness } from "./schema";
 import {
-  carFamily,
   carGroupKey,
   cleanDetails,
   dealDiscount,
@@ -30,11 +29,8 @@ export type DisplayedAnalyzedCar = AnalyzedCar & {
   siblings: { id: number; createdAt: Date }[];
 };
 
-/**
- * Agrupa fichas repetidas para exibição. No ranking (`family`), uma família
- * vira um card e a ficha representante é a melhor dentro do orçamento.
- */
-export function groupAnalyzedCars(rows: AnalyzedCar[], family = false): DisplayedAnalyzedCar[] {
+/** Agrupa só para exibição: o mesmo carro em fichas repetidas vira um card. */
+export function groupAnalyzedCars(rows: AnalyzedCar[]): DisplayedAnalyzedCar[] {
   const fallback = (row: AnalyzedCar) =>
     carGroupKey({ fipeCode: null, model: row.car.model, year: row.car.year });
   const codeByFallback = new Map<string, string>();
@@ -43,17 +39,10 @@ export function groupAnalyzedCars(rows: AnalyzedCar[], family = false): Displaye
     if (key.startsWith("code:")) codeByFallback.set(fallback(row), key);
   }
 
-  const keyOf = (row: AnalyzedCar) =>
-    family
-      ? `family:${carFamily(row.car.brand, row.car.model)}`
-      : (() => {
-          const own = carGroupKey(row.car);
-          return own.startsWith("code:") ? own : (codeByFallback.get(fallback(row)) ?? own);
-        })();
-
   const groups = new Map<string, AnalyzedCar[]>();
   for (const row of rows) {
-    const key = keyOf(row);
+    const own = carGroupKey(row.car);
+    const key = own.startsWith("code:") ? own : (codeByFallback.get(fallback(row)) ?? own);
     const list = groups.get(key) ?? [];
     list.push(row);
     groups.set(key, list);
@@ -61,17 +50,10 @@ export function groupAnalyzedCars(rows: AnalyzedCar[], family = false): Displaye
 
   return [...groups.values()]
     .map((list) => {
-      const withinBudget = family
-        ? list.filter(
-            (r) =>
-              r.analysis.fipePrice == null || r.analysis.fipePrice <= r.analysis.budget,
-          )
-        : [];
-      const pool = withinBudget.length ? withinBudget : list;
       const main =
-        pool.find(
+        list.find(
           (r) => r.analysis.status === "complete" || r.analysis.status === "partial",
-        ) ?? pool[0];
+        ) ?? list[0];
       return {
         ...main,
         repeatCount: list.length,

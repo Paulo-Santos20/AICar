@@ -149,7 +149,7 @@ export async function GET(request: Request) {
     filename = `carai-comparativo-${ids[0]}-${ids[1]}.csv`;
   } else {
     const top = Math.min(Math.max(Number(url.searchParams.get("top")) || 30, 1), 100);
-    const ranked = groupAnalyzedCars(await analyzedCars(), true)
+    const ranked = groupAnalyzedCars(await analyzedCars())
       .filter((row) => row.analysis.status === "complete" || row.analysis.status === "partial")
       .map((row) => ({ id: row.analysis.id, score: composite(row.scores, weights) }))
       .sort((a, b) => b.score - a.score)

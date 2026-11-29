@@ -17,7 +17,7 @@ export default async function RankingPage() {
     const [state] = await db().select().from(rankingState).where(eq(rankingState.id, 1)).limit(1);
     updatedAt = state?.updatedAt ?? null;
     weights = cleanWeights(state?.weights ?? undefined);
-    rows = groupAnalyzedCars(await analyzedCars(), true)
+    rows = groupAnalyzedCars(await analyzedCars())
       .filter((row) => row.analysis.status === "complete" || row.analysis.status === "partial")
       .map((row) => ({
         id: row.analysis.id,
