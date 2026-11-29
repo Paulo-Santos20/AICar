@@ -718,6 +718,35 @@ function yearPair(value: string): number | null {
   return found ? Number(found[2] ?? found[1]) : null;
 }
 
+/** ServiceShopping: o detalhe é client-side; a galeria e a descrição vêm da API de estoque. */
+export function parseServishoppingDetail(content: string, url: string): OfferDetail | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  const id = url.match(/\/(\d+)\/?$/)?.[1];
+  if (!id) return null;
+  const rows = Array.isArray(data) ? data : asObj(data)?.data;
+  const row = Array.isArray(rows) ? rows.find((item) => String(asObj(item)?.id) === id) : null;
+  const v = asObj(row);
+  if (!v) return null;
+  const photos = httpUrls(Array.isArray(v.fotos) ? v.fotos : []);
+  const detail: OfferDetail = {
+    description: cleanText(v.descricao_anuncio),
+    photos: photos.length ? photos : undefined,
+    photoCount: photos.length || undefined,
+    version: text(v.versao_descricao) || undefined,
+    year: num(v.anomodelo) ?? num(v.anofabricacao) ?? undefined,
+    color: text(v.cor_nome) || undefined,
+    fuel: text(v.combustivel_nome) || undefined,
+    gearbox: text(v.cambio_nome) || undefined,
+    seller: text(v.revenda_nome) || undefined,
+  };
+  return Object.values(detail).some(Boolean) ? detail : null;
+}
+
 /** ServiceShopping: a própria API de estoque já traz preço, ficha e galeria. */
 export function parseServishoppingNext(content: string): ScrapedAd[] {
   let data: unknown;
@@ -1250,7 +1279,9 @@ export function parseDetailPages(pages: z.infer<typeof ingestSchema>["pages"]) {
             ? parseWebmotorsDetail(page.content)
             : page.source === "usadosbr.com"
               ? parseUsadosbrDetail(page.content)
-              : page.source === "lugardecomprarcarro.com.br"
+              : page.source === "servishopping.com.br"
+                ? parseServishoppingDetail(page.content, page.url)
+                : page.source === "lugardecomprarcarro.com.br"
                 ? parseLugarDetail(page.content)
                 : page.source === "autoparvi.com.br"
                   ? parseAutoparviDetail(page.content)

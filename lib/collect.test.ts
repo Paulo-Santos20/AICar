@@ -14,6 +14,7 @@ import {
   parseUsadosbrNext,
   parseWebmotorsApi,
   parseServishoppingNext,
+  parseServishoppingDetail,
   parseLugarCards,
   parseLugarDetail,
   parseAutoparviNext,
@@ -529,6 +530,8 @@ const servishoppingJson = JSON.stringify({
       combustivel_nome: "Flex",
       cambio_nome: "Automático",
       revenda_nome: "Annauto",
+      versao_descricao: "Intense Plus",
+      descricao_anuncio: "Carro revisado, IPVA pago.",
       fotos: [{ url: "https://autoconf-production.s3.amazonaws.com/veiculos/fotos/1073762/a.jpg" }],
     },
   ],
@@ -600,6 +603,16 @@ test("ServiceShopping: API de estoque vira oferta com preço, ficha e galeria", 
   assert.equal(ad.source, "servishopping.com.br");
   assert.match(ad.url, /\/carros\/renault\/duster-intense-plus-1-6-16v-flex-aut\/2025\/1073762\/$/);
   assert.equal(ad.photos?.length, 1);
+});
+
+test("ServiceShopping: detalhe lê descrição e galeria da API de estoque", () => {
+  const detail = parseServishoppingDetail(
+    servishoppingJson,
+    "https://www.servishopping.com.br/carros/renault/duster/2025/1073762/",
+  );
+  assert.equal(detail?.description, "Carro revisado, IPVA pago.");
+  assert.equal(detail?.photos?.length, 1);
+  assert.equal(detail?.version, "Intense Plus");
 });
 
 test("Shopping do Automóvel: card SSR traz promoção, km e versão", () => {

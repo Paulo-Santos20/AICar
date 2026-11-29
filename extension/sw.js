@@ -73,7 +73,7 @@ async function collectWebmotors(searchUrl) {
     await delay(2500);
     return await fetchText(api, 3, { accept: "application/json" });
   } catch (error) {
-    if (!/403/.test(String(error?.status ?? error?.message ?? error))) throw error;
+    if (!/40[13]/.test(String(error?.status ?? error?.message ?? error))) throw error;
     // PerimeterX bloqueia a IP do navegador; o proxy devolve o mesmo JSON.
     const proxied = await fetchText(`https://r.jina.ai/${api}`, 2, { accept: "application/json" });
     return jinaPayload(proxied, '{"SearchResults"');
@@ -123,12 +123,23 @@ function detailTarget(url, source) {
 }
 
 async function fetchDetail(url, source) {
+  // ServiceShopping renderiza o detalhe no cliente; a API de estoque traz a galeria.
+  if (source === "servishopping.com.br") {
+    const rows = [];
+    for (let page = 1; page <= 10; page++) {
+      const batch = JSON.parse(await fetchText(`https://www.servishopping.com.br/api/stock?pagina=${page}`, 1));
+      const items = Array.isArray(batch) ? batch : batch?.data ?? [];
+      rows.push(...items);
+      if (items.length < 18) break;
+    }
+    return JSON.stringify(rows);
+  }
   const target = detailTarget(url, source);
   const headers = source === "webmotors.com.br" ? { accept: "application/json" } : {};
   try {
     return await fetchText(target, 1, headers);
   } catch (error) {
-    if (source !== "webmotors.com.br" || !/403/.test(String(error?.status ?? error?.message ?? error))) {
+    if (source !== "webmotors.com.br" || !/40[13]/.test(String(error?.status ?? error?.message ?? error))) {
       throw error;
     }
     const proxied = await fetchText(`https://r.jina.ai/${target}`, 1, headers);
