@@ -336,6 +336,14 @@ export async function applyDetailPages(
         continue;
       }
       const fields = detailFields(detail);
+      // "Com manual" (do proprietário) já virou câmbio manual num detalhe da OLX.
+      // Título com "Aut." prevalece: erro do anúncio não tira o carro da consulta.
+      if (
+        /^(?:manual|mec)/i.test(String(fields.gearbox ?? "")) &&
+        /(?:^|[^a-z])(?:aut|auto|autom[aá]tic[oa]s?|cvt)(?:[^a-z]|$)/i.test(offer.title)
+      ) {
+        delete fields.gearbox;
+      }
       if (!Object.keys(fields).length) continue;
       const merged: OfferDetails = {
         ...(offer.details ?? {}),

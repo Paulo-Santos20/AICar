@@ -333,7 +333,7 @@ async function run() {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create(ALARM, { periodInMinutes: 20 });
+  chrome.alarms.create(ALARM, { periodInMinutes: 60 });
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -355,6 +355,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  chrome.alarms.create(ALARM, { periodInMinutes: 60 });
   chrome.storage.local.get("sweeping").then(({ sweeping }) => {
     if (sweeping) chrome.alarms.create(SWEEP_ALARM, { periodInMinutes: 1 });
   });

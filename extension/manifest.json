@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CARAÍ — coletor de preços",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Varre 15 fontes de anúncios de PE com o IP do navegador e envia os preços ao CARAÍ.",
   "permissions": ["alarms", "storage", "clipboardWrite"],
   "host_permissions": [
