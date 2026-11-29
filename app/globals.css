@@ -36,6 +36,11 @@
     color: var(--color-paper);
   }
 
+  /* Grids sem coluna base herdam min-content e estouram no celular. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   :where(a, button, input, select, [tabindex]):focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;

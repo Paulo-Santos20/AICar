@@ -111,7 +111,7 @@ export default async function AnalysisPage({
               <p className="mt-1 font-display text-xl leading-none">
                 {details.ipva?.valor != null ? brl(details.ipva.valor) : "n/d"}
               </p>
-              <p className="mt-1 font-mono text-[10px] text-ink-2">
+              <p className="mt-1 break-all font-mono text-[10px] text-ink-2">
                 {[
                   details.ipva?.percentual != null ? `${details.ipva.percentual}%` : null,
                   details.ipva?.estado,
@@ -127,7 +127,7 @@ export default async function AnalysisPage({
               <p className="mt-1 font-display text-xl leading-none">
                 {details.manutencao?.revisao != null ? brl(details.manutencao.revisao) : "n/d"}
               </p>
-              <p className="mt-1 font-mono text-[10px] text-ink-2">
+              <p className="mt-1 break-all font-mono text-[10px] text-ink-2">
                 {details.manutencao?.pecas ? `peças ${details.manutencao.pecas}` : "peças n/d"}
                 {details.manutencao?.nota != null
                   ? ` · nota ${details.manutencao.nota.toFixed(1)}/10`
@@ -137,7 +137,7 @@ export default async function AnalysisPage({
             <div>
               <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-2">consumo</p>
               <p className="mt-1 font-display text-xl leading-none">{consumo ?? "n/d"}</p>
-              <p className="mt-1 font-mono text-[10px] text-ink-2">
+              <p className="mt-1 break-all font-mono text-[10px] text-ink-2">
                 {details.consumo?.fonte ? (
                   sourceHref(details.consumo.fonte) ? (
                     <a
@@ -161,7 +161,7 @@ export default async function AnalysisPage({
                 desempenho
               </p>
               <p className="mt-1 font-display text-base leading-snug">{desempenho ?? "n/d"}</p>
-              <p className="mt-1 font-mono text-[10px] text-ink-2">
+              <p className="mt-1 break-all font-mono text-[10px] text-ink-2">
                 {details.desempenho?.fonte ? (
                   sourceHref(details.desempenho.fonte) ? (
                     <a
@@ -425,7 +425,7 @@ export default async function AnalysisPage({
               <span className="uppercase tracking-[0.14em]">{run.provider}</span>
               {run.keySlot && <span className="text-ink-2">chave #{run.keySlot}</span>}
               <span className="text-ink-2">{run.latencyMs ?? "—"} ms</span>
-              {run.detail && <span className="text-ink-2">{run.detail}</span>}
+              {run.detail && <span className="min-w-0 break-all text-ink-2">{run.detail}</span>}
             </li>
           ))}
         </ul>

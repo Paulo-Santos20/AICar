@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Anton, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { QueueTick } from "@/components/QueueTick";
+import { RegisterServiceWorker } from "@/components/RegisterServiceWorker";
 import "./globals.css";
 
 const anton = Anton({
@@ -27,8 +28,27 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: "CARAÍ — laudo de custo-benefício",
+  applicationName: "CARAÍ",
   description:
     "Análise de carros com FIPE, busca online e ranking de custo-benefício por critério.",
+  appleWebApp: {
+    capable: true,
+    title: "CARAÍ",
+    statusBarStyle: "black-translucent",
+  },
+  // iOS ainda lê o nome legado; o Next 16 emite só `mobile-web-app-capable`.
+  other: { "apple-mobile-web-app-capable": "yes" },
+  icons: {
+    icon: [{ url: "/icons/favicon.png", sizes: "64x64", type: "image/png" }],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#151412",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -38,9 +58,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${anton.variable} ${plex.variable} ${plexMono.variable}`}
     >
       <body className="min-h-dvh flex flex-col">
+        <RegisterServiceWorker />
         <QueueTick />
         <header className="border-b border-rule">
-          <div className="mx-auto flex w-full max-w-6xl items-baseline justify-between gap-6 px-5 py-4">
+          <div className="mx-auto flex w-full max-w-6xl items-baseline justify-between gap-3 px-4 py-4 sm:gap-6 sm:px-5">
             <Link href="/" className="group flex items-baseline gap-2">
               <span className="font-display text-3xl leading-none tracking-tight">
                 CAR<span className="text-accent">AÍ</span>
@@ -49,7 +70,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 laudo veicular
               </span>
             </Link>
-            <nav className="flex items-baseline gap-5 font-mono text-[10px] uppercase tracking-[0.18em]">
+            <nav className="flex items-baseline gap-3 font-mono text-[9px] uppercase tracking-[0.1em] sm:gap-5 sm:text-[10px] sm:tracking-[0.18em]">
               <Link href="/" className="hover:text-accent">
                 fichas
               </Link>
