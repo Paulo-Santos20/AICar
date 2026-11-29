@@ -517,34 +517,23 @@ export function ConsultaBoard({
               ))}
             </div>
           </div>
-          <div>
+          <label className="block min-w-0">
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">
               loja · {sellers.length} com anúncios
             </span>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setSeller("")}
-                className={`border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] ${
-                  seller === "" ? "border-accent bg-accent text-paper" : "border-rule text-ink-2"
-                }`}
-              >
-                todas
-              </button>
+            <select
+              value={seller}
+              onChange={(e) => setSeller(e.target.value)}
+              className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
+            >
+              <option value="">todas as lojas</option>
               {sellers.map(({ key, label: text }) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSeller(seller === key ? "" : key)}
-                  className={`border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] ${
-                    seller === key ? "border-accent bg-accent text-paper" : "border-rule text-ink-2"
-                  }`}
-                >
+                <option key={key} value={key}>
                   {text}
-                </button>
+                </option>
               ))}
-            </div>
-          </div>
+            </select>
+          </label>
         </aside>
 
         <section className="min-w-0">
