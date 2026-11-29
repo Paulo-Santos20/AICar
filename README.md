@@ -68,7 +68,7 @@ não tem chave de API: envia HTML/JSON bruto para `/api/collect/ingest` com um
 `COLLECTOR_TOKEN` próprio. O token fica só no `chrome.storage.local`; veja
 `extension/README.md` para instalar. Tudo corre em segundo plano, sem abrir abas:
 cada carro gera 8 páginas de busca (2 da OLX, 1 da Webmotors, 2 da Mobiauto e 3
-anos da Napista) e até 6 detalhes. O detalhe da OLX lê descrição integral e
+anos da Napista) e até 10 detalhes (4 da Napista). O detalhe da OLX lê descrição integral e
 galeria do JSON-LD, specs do `dataLayer` e as seções de opcionais, diferenciais e
 informações adicionais do HTML; a Webmotors lê `PhotoPath`/`Media.Photos` da API e
 a Napista lê `__NEXT_DATA__`. Tudo alimenta `/consulta`, que pagina 20 anúncios

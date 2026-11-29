@@ -29,7 +29,7 @@ const MAX_PER_SOURCE: Record<string, number> = {
   "mobiauto.com.br": 8,
 };
 
-const DETAIL_SOURCES = ["olx.com.br", "mobiauto.com.br", "webmotors.com.br"];
+const DETAIL_SOURCES = ["olx.com.br", "mobiauto.com.br", "webmotors.com.br", "napista.com.br"];
 
 /**
  * Troca só as ofertas grounding das fontes que a extensão visitou. Manuais,
@@ -136,7 +136,12 @@ export async function applyCollectedPages(
   });
 
   // A extensão busca detalhes só dos anúncios recém-salvos (sem abrir abas).
-  const detailCaps: Record<string, number> = { "olx.com.br": 3, "mobiauto.com.br": 2, "webmotors.com.br": 1 };
+  const detailCaps: Record<string, number> = {
+    "olx.com.br": 3,
+    "mobiauto.com.br": 2,
+    "webmotors.com.br": 1,
+    "napista.com.br": 4,
+  };
   const detailUrls: string[] = [];
   for (const offer of fresh) {
     const source = offer.source ?? "";
@@ -144,7 +149,7 @@ export async function applyCollectedPages(
     if ((detailCaps[source] ?? 0) <= 0) continue;
     detailCaps[source]--;
     detailUrls.push(offer.url);
-    if (detailUrls.length >= 6) break;
+    if (detailUrls.length >= 10) break;
   }
 
   return {
