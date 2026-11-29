@@ -1,27 +1,19 @@
 /** Leitura do histórico salvo — nunca raspa site e nunca altera a mediana. */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
-import type { PriceEvent, PriceWatch } from "./priceHistory";
+import type { PriceWatch } from "./priceHistory.ts";
 import { automaticCarFilter } from "./queries";
 import { analyses, cars } from "./schema";
+import {
+  buildPriceWatchCars,
+  priceDeltaPct,
+  rankPriceWatchCars,
+  type PriceWatchParams,
+  type PriceWatchResult,
+  type PriceWatchRow,
+} from "./priceWatchBoard.ts";
 
-export type PriceWatchView = "todos" | "sumidos" | "abaixo";
-
-export type PriceWatchRow = {
-  analysisId: number;
-  car: string;
-  title: string;
-  url: string | null;
-  source: string | null;
-  status: "ativo" | "sumiu";
-  price: number;
-  medianNow: number | null;
-  deltaPct: number | null;
-  below: boolean;
-  lastSeenAt: string;
-  disappearedAt: string | null;
-  events: PriceEvent[];
-};
+export * from "./priceWatchBoard.ts";
 
 /**
  * postgres-js já manda string JSON como jsonb; sem ::text::jsonb o `||` gera
@@ -31,12 +23,7 @@ export function priceWatchMeta(priceWatch: PriceWatch) {
   return sql`coalesce(${analyses.meta}, '{}'::jsonb) || ${JSON.stringify({ priceWatch })}::text::jsonb`;
 }
 
-export function priceWatchView(value: string | string[] | undefined): PriceWatchView {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw === "sumidos" || raw === "abaixo" ? raw : "todos";
-}
-
-export async function listPriceWatch(view: PriceWatchView) {
+export async function listPriceWatch(params: PriceWatchParams): Promise<PriceWatchResult> {
   const rows = await db()
     .select({
       analysisId: analyses.id,
@@ -51,7 +38,7 @@ export async function listPriceWatch(view: PriceWatchView) {
     .innerJoin(cars, eq(analyses.carId, cars.id))
     .where(and(automaticCarFilter, inArray(analyses.status, ["complete", "partial"])));
 
-  const all: PriceWatchRow[] = [];
+  const grouped = new Map<number, PriceWatchRow[]>();
   for (const row of rows) {
     const watch = (row.meta as { priceWatch?: PriceWatch } | null)?.priceWatch;
     if (!watch || !Array.isArray(watch.offers)) continue;
@@ -60,9 +47,8 @@ export async function listPriceWatch(view: PriceWatchView) {
       if (!offer || typeof offer.key !== "string") continue;
       const price = offer.price;
       if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) continue;
-      const deltaPct =
-        medianNow && medianNow > 0 ? Math.round(((price - medianNow) / medianNow) * 1000) / 10 : null;
-      all.push({
+      const list = grouped.get(row.analysisId) ?? [];
+      list.push({
         analysisId: row.analysisId,
         car: `${row.brand} ${row.model} ${row.year}`,
         title: offer.title || "anúncio",
@@ -71,36 +57,28 @@ export async function listPriceWatch(view: PriceWatchView) {
         status: offer.status === "sumiu" ? "sumiu" : "ativo",
         price,
         medianNow,
-        deltaPct,
-        below: deltaPct != null && deltaPct < 0,
+        deltaPct: priceDeltaPct(price, medianNow),
+        below: (priceDeltaPct(price, medianNow) ?? 0) < 0,
         lastSeenAt: offer.lastSeenAt ?? offer.firstAt ?? "",
         disappearedAt: offer.disappearedAt ?? null,
         events: Array.isArray(offer.events) ? offer.events : [],
       });
+      grouped.set(row.analysisId, list);
     }
   }
 
-  const counts = {
-    todos: all.length,
-    sumidos: all.filter((row) => row.status === "sumiu").length,
-    abaixo: all.filter((row) => row.below).length,
-  };
-
-  const ordered = [...all].sort((a, b) => {
-    if (a.status !== b.status) return a.status === "sumiu" ? -1 : 1;
-    const deltaA = a.deltaPct ?? Number.POSITIVE_INFINITY;
-    const deltaB = b.deltaPct ?? Number.POSITIVE_INFINITY;
-    if (deltaA !== deltaB) return deltaA - deltaB;
-    return (
-      Date.parse(b.disappearedAt ?? b.lastSeenAt) - Date.parse(a.disappearedAt ?? a.lastSeenAt)
-    );
-  });
-
-  const filtered =
-    view === "sumidos"
-      ? ordered.filter((row) => row.status === "sumiu")
-      : view === "abaixo"
-        ? ordered.filter((row) => row.below)
-        : ordered;
-  return { rows: filtered, counts };
+  const allCars = buildPriceWatchCars(
+    rows.map((row) => ({ ...row, offers: grouped.get(row.analysisId) ?? [] })),
+  );
+  const ranked = rankPriceWatchCars(allCars, params);
+  const detail = params.analysisId
+    ? (allCars.find((car) => car.analysisId === params.analysisId) ?? null)
+    : null;
+  const brands = [...new Set(allCars.map((car) => car.brand))].sort((a, b) =>
+    a.localeCompare(b, "pt-BR"),
+  );
+  const models = [...new Set(allCars.map((car) => car.model))].sort((a, b) =>
+    a.localeCompare(b, "pt-BR"),
+  );
+  return { ...ranked, detail, brands, models };
 }
