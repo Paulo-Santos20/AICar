@@ -7,6 +7,7 @@ import { brl, dateBR } from "@/lib/format";
 import { exportUrl } from "@/lib/export";
 import { consumoLabel, desempenhoLabel, sourceHref, type CarDetails } from "@/lib/pure";
 import { CRITERIA, DEFAULT_WEIGHTS, composite } from "@/lib/ranking";
+import { Verdict, type VerdictText } from "./Verdict";
 
 export type CompareOffer = {
   title: string;
@@ -32,8 +33,6 @@ export type CompareCar = {
   price: number | null;
   scores: Record<string, number>;
   rationale: Record<string, { text: string; confidence: string | null }>;
-  summary: string;
-  review: string;
   offers: CompareOffer[];
   details: CarDetails | null;
   createdAt: string;
@@ -43,6 +42,7 @@ type Props = {
   options: { id: number; label: string }[];
   selected: { a: string; b: string };
   pair: [CompareCar, CompareCar] | null;
+  verdict: VerdictText | null;
 };
 
 function tone(score: number | undefined) {
@@ -59,7 +59,7 @@ function priceNote(car: CompareCar) {
   )}, 5 no teto.${auctions ? ` ${auctions} leilão fora da mediana.` : ""}`;
 }
 
-export function CompareBoard({ options, selected, pair }: Props) {
+export function CompareBoard({ options, selected, pair, verdict }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [weights, setWeights] = useState<Record<string, number>>({ ...DEFAULT_WEIGHTS });
@@ -296,15 +296,13 @@ export function CompareBoard({ options, selected, pair }: Props) {
             </section>
 
             <section className="mt-10">
-              <h2 className="border-b border-paper-night/30 pb-2 font-display text-2xl uppercase leading-none">
-                Vereditos
-              </h2>
-              <div className="mt-4 grid gap-6 sm:grid-cols-2">
-                <Report car={a} title="resumo" text={a.summary} />
-                <Report car={b} title="resumo" text={b.summary} />
-                <Report car={a} title="revisão" text={a.review} />
-                <Report car={b} title="revisão" text={b.review} />
+              <div className="border-b border-paper-night/30 pb-2">
+                <h2 className="font-display text-2xl uppercase leading-none">Veredito</h2>
+                <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-paper-night/50">
+                  comparação dos dois carros · gerado por IA a partir dos dados desta página
+                </p>
               </div>
+              <Verdict a={a.id} b={b.id} initial={verdict} />
             </section>
 
             <section className="mt-10">
@@ -434,19 +432,6 @@ function CriterionSide({
           confiança {detail.confidence}
         </p>
       )}
-    </div>
-  );
-}
-
-function Report({ car, title, text }: { car: CompareCar; title: string; text: string }) {
-  return (
-    <div className="border-l-2 border-paper-night/25 pl-4">
-      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-paper-night/50">
-        {car.brand} · {title}
-      </p>
-      <p className="mt-2 text-[12px] leading-relaxed text-paper-night/80">
-        {text || "sem texto registrado nesta análise."}
-      </p>
     </div>
   );
 }

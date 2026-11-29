@@ -175,6 +175,20 @@ export const chatMessages = pgTable(
   (t) => [uniqueIndex("chat_messages_scope_key_id_idx").on(t.scope, t.chatKey, t.id)],
 );
 
+/** Veredito comparativo salvo por par (ordem exibida) e versão dos dados. */
+export const comparisons = pgTable(
+  "comparisons",
+  {
+    id: serial("id").primaryKey(),
+    pair: text("pair").notNull(),
+    hash: text("hash").notNull(),
+    text: text("text").notNull(),
+    model: text("model").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("comparisons_pair_idx").on(t.pair)],
+);
+
 export type Car = typeof cars.$inferSelect;
 export type Analysis = typeof analyses.$inferSelect;
 export type Score = typeof scores.$inferSelect;

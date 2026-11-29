@@ -49,7 +49,7 @@ export function chatIds(scope: ChatScope, raw: unknown): number[] | null {
 
 const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-function describeCar(row: ChatRow) {
+export function describeCar(row: ChatRow) {
   const { car, analysis, scores, offers } = row;
   const meta = (analysis.meta ?? {}) as { summary?: string; details?: unknown };
   const details = cleanDetails(meta.details);

@@ -1,9 +1,11 @@
 import { AiChat } from "@/components/AiChat";
 import { CompareBoard, type CompareCar } from "@/components/CompareBoard";
+import type { VerdictText } from "@/components/Verdict";
 import { chatKey } from "@/lib/chat";
 import { loadChatHistory } from "@/lib/chat-store";
 import { cleanDetails } from "@/lib/pure";
 import { analyzedCars, getAnalysis, groupAnalyzedCars } from "@/lib/queries";
+import { readVerdict } from "@/lib/verdict-store";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +19,6 @@ function one(value: string | string[] | undefined) {
 
 function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): CompareCar {
   const meta = (row.analysis.meta ?? {}) as {
-    summary?: string;
-    review?: string;
     details?: unknown;
   };
   return {
@@ -38,8 +38,6 @@ function toCompare(row: NonNullable<Awaited<ReturnType<typeof getAnalysis>>>): C
         { text: s.rationale ?? "", confidence: s.confidence ?? null },
       ]),
     ),
-    summary: meta.summary ?? "",
-    review: meta.review ?? "",
     details: cleanDetails(meta.details),
     offers: row.offers.slice(0, 5).map((o) => ({
       title: o.title,
@@ -63,6 +61,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
   let options: { id: number; label: string }[] = [];
   let pair: [CompareCar, CompareCar] | null = null;
+  let verdict: VerdictText | null = null;
   let dbError: string | null = null;
 
   try {
@@ -86,9 +85,13 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   if (validA && validB && validA !== validB) {
     try {
       const [left, right] = await Promise.all([getAnalysis(validA), getAnalysis(validB)]);
-      if (left && right) pair = [toCompare(left), toCompare(right)];
+      if (left && right) {
+        pair = [toCompare(left), toCompare(right)];
+        verdict = await readVerdict([left, right]);
+      }
     } catch {
       pair = null;
+      verdict = null;
     }
   }
 
@@ -117,6 +120,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
           options={options}
           selected={{ a: validA ? String(validA) : "", b: validB ? String(validB) : "" }}
           pair={pair}
+          verdict={verdict}
         />
 
         {pair && key && (
