@@ -20,8 +20,12 @@ export async function GET(request: Request) {
     or(
       isNull(offers.photos),
       sql`jsonb_array_length(${offers.photos}) = 0`,
-      isNull(offers.description),
-      sql`length(btrim(${offers.description})) = 0`,
+      // Descrição vazia só justifica retry se o detalhe ainda não foi buscado
+      // (a Napista, por exemplo, não publica descrição nenhuma).
+      and(
+        or(isNull(offers.description), sql`length(btrim(${offers.description})) = 0`),
+        sql`${offers.details}->>'detailAt' is null`,
+      ),
       isNull(offers.details),
       sql`${offers.details}->>'schema' is null`,
       sql`coalesce((${offers.details}->>'photoCount')::int, 0) > coalesce(jsonb_array_length(${offers.photos}), 0)`,
