@@ -2,6 +2,7 @@
 import { and, asc, desc, eq, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { dateTimeBR } from "./format";
+import { extensionCarRows } from "./queries";
 import { analyses, cars, offers, type OfferDetails } from "./schema";
 
 export const CONSULTA_PAGE_SIZE = 20;
@@ -140,7 +141,7 @@ export async function queryConsulta(
 
 /** Dados imutáveis da página: carros, anos, total salvo e último capturado. */
 export async function consultaMeta() {
-  const [saved, carRows, yearRows] = await Promise.all([
+  const [saved, carRows, yearRows, extensionRows, sourceRows] = await Promise.all([
     db()
       .select({
         total: sql<number>`count(*)::int`,
@@ -158,6 +159,13 @@ export async function consultaMeta() {
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
       .where(ne(offers.kind, "fipe")),
+    extensionCarRows(),
+    db()
+      .select({ source: offers.source, n: sql<number>`count(*)::int` })
+      .from(offers)
+      .where(ne(offers.kind, "fipe"))
+      .groupBy(offers.source)
+      .orderBy(desc(sql`count(*)`)),
   ]);
 
   const seen = new Set<string>();
@@ -171,10 +179,24 @@ export async function consultaMeta() {
     ...new Set(yearRows.map((row) => row.year ?? row.carYear).filter((year): year is number => Boolean(year))),
   ].sort((a, b) => b - a);
 
+  const collectSeen = new Set<string>();
+  const collectCars = extensionRows.flatMap(({ c }) => {
+    const key = `${c.brand}|${c.model}|${c.year}`;
+    if (collectSeen.has(key)) return [];
+    collectSeen.add(key);
+    return [{ key, label: `${c.brand} ${c.model} ${c.year}` }];
+  });
+
+  const sources = sourceRows
+    .filter((row) => Boolean(row.source))
+    .map((row) => ({ key: row.source as string, label: row.source as string }));
+
   return {
     saved: Number(saved[0]?.total ?? 0),
     updatedLabel: dateTimeBR(saved[0]?.latest),
     cars: options,
     years,
+    collectCars,
+    sources,
   };
 }

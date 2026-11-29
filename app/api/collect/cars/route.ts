@@ -1,8 +1,6 @@
-import { eq, sql } from "drizzle-orm";
 import { collectorAuthorized } from "@/lib/collect";
-import { db } from "@/lib/db";
 import { carFamily } from "@/lib/pure";
-import { analyses, cars } from "@/lib/schema";
+import { extensionCarRows } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -11,12 +9,7 @@ export async function GET(request: Request) {
   if (!collectorAuthorized(request)) {
     return Response.json({ error: "Não autorizado" }, { status: 401 });
   }
-  const rows = await db()
-    .select({ a: analyses, c: cars })
-    .from(analyses)
-    .innerJoin(cars, eq(analyses.carId, cars.id))
-    .where(sql`${analyses.status} in ('complete', 'partial')`)
-    .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id);
+  const rows = await extensionCarRows();
 
   return Response.json({
     cars: rows.map(({ a, c }) => ({

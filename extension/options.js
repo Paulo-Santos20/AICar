@@ -9,6 +9,7 @@ async function refresh() {
   if (document.activeElement !== $("baseUrl")) $("baseUrl").value = baseUrl || "";
   $("status").textContent = `Configurado: ${status.configured ? "sim" : "não"} · Última coleta: ${when(status.lastRun)} · Próxima: ${when(status.nextRun)}${status.sweeping ? " · Varrendo fotos a cada 1 min" : ""}`;
   $("log").innerHTML = status.log
+    .slice(0, 8)
     .map((entry) => `<li>${when(new Date(entry.at).getTime())} — ${entry.message.replace(/[<>&]/g, "")}</li>`)
     .join("");
 }
@@ -36,6 +37,10 @@ $("sweepNow").addEventListener("click", async () => {
       `Varredura ativa: ${result.enriched || 0} enriquecido(s) agora · ${result.pending || 0} pendente(s). Acompanhe o log.`,
   );
   refresh();
+});
+
+$("openLog").addEventListener("click", () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("log.html") });
 });
 
 refresh();

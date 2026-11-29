@@ -14,8 +14,8 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function log(message) {
   const { log: previous = [] } = await chrome.storage.local.get("log");
-  const entry = { at: new Date().toISOString(), message: String(message).slice(0, 220) };
-  await chrome.storage.local.set({ log: [entry, ...previous].slice(0, 20) });
+  const entry = { at: new Date().toISOString(), message: String(message).slice(0, 320) };
+  await chrome.storage.local.set({ log: [entry, ...previous].slice(0, 200) });
   console.log("[CARAÍ]", entry.message);
 }
 

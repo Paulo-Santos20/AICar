@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "CARAÍ — coletor de preços",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Varre 13 fontes de anúncios de PE com o IP do navegador e envia os preços ao CARAÍ.",
-  "permissions": ["alarms", "storage"],
+  "permissions": ["alarms", "storage", "clipboardWrite"],
   "host_permissions": [
     "https://www.olx.com.br/*",
     "https://*.olx.com.br/*",

@@ -9,17 +9,8 @@ export type { ConsultaDetails, ConsultaRow } from "@/lib/consulta";
 
 const PAGE_SIZE = 20;
 
-const SOURCES = [
-  ["todas", "todas"],
-  ["olx.com.br", "OLX"],
-  ["webmotors.com.br", "Webmotors"],
-  ["mobiauto.com.br", "Mobiauto"],
-  ["napista.com.br", "Napista"],
-  ["manual", "manual"],
-] as const;
-
 const label = (source: string | null, kind: string) =>
-  kind === "manual" ? "manual" : SOURCES.find(([key]) => key === source)?.[1] ?? "outra";
+  kind === "manual" ? "manual" : source ?? "sem fonte";
 
 type OpenGallery = (photos: string[], title: string, index: number) => void;
 
@@ -287,6 +278,8 @@ export function ConsultaBoard({
   updatedLabel,
   cars,
   years,
+  collectCars,
+  sources,
 }: {
   initialRows: ConsultaRow[];
   total: number;
@@ -294,6 +287,8 @@ export function ConsultaBoard({
   updatedLabel: string;
   cars: { key: string; label: string }[];
   years: number[];
+  collectCars: { key: string; label: string }[];
+  sources: { key: string; label: string }[];
 }) {
   const [carKey, setCarKey] = useState("");
   const [query, setQuery] = useState("");
@@ -409,6 +404,28 @@ export function ConsultaBoard({
         </p>
       </div>
 
+      {collectCars.length > 0 && (
+        <details className="mt-4 border border-rule bg-paper px-3 py-2">
+          <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2">
+            em busca pela extensão · {collectCars.length} carros · clique para expandir
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-2 border-t border-rule pt-2">
+            {collectCars.map((car) => (
+              <button
+                key={car.key}
+                type="button"
+                onClick={() => setCarKey(carKey === car.key ? "" : car.key)}
+                className={`border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] ${
+                  carKey === car.key ? "border-accent bg-accent text-paper" : "border-rule text-ink-2"
+                }`}
+              >
+                {car.label}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+
       <div className="mt-6 grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className="h-fit space-y-4 border border-rule bg-paper p-4 lg:sticky lg:top-4">
           <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">filtros</h2>
@@ -483,7 +500,7 @@ export function ConsultaBoard({
           <div>
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">loja</span>
             <div className="mt-2 flex flex-wrap gap-2">
-              {SOURCES.map(([key, text]) => (
+              {[{ key: "todas", label: "todas" }, ...sources].map(({ key, label: text }) => (
                 <button
                   key={key}
                   type="button"

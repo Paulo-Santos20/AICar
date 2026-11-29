@@ -180,6 +180,16 @@ export async function getAnalysis(id: number) {
   };
 }
 
+/** Fichas que a extensão varre, na ordem do próximo lote. */
+export async function extensionCarRows() {
+  return db()
+    .select({ a: analyses, c: cars })
+    .from(analyses)
+    .innerJoin(cars, eq(analyses.carId, cars.id))
+    .where(sql`${analyses.status} in ('complete', 'partial')`)
+    .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id);
+}
+
 export type BestDeal = { analysisId: number; price: number; discount: number };
 
 /** Melhor oferta (10%+ abaixo da FIPE, fora de leilão) por análise. */

@@ -18,6 +18,8 @@ export default async function ConsultaPage() {
       updatedLabel={meta.updatedLabel}
       cars={meta.cars}
       years={meta.years}
+      collectCars={meta.collectCars}
+      sources={meta.sources}
     />
   );
 }
