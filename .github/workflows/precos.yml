@@ -14,3 +14,14 @@ jobs:
           curl -fsS -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             https://aicar-alpha.vercel.app/api/cron/prices
+      # Estoque Webmotors: anúncios que saíram da busca são vendidos/saíram do ar.
+      - run: |
+          offset=0
+          while :; do
+            out=$(curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+              "https://aicar-alpha.vercel.app/api/collect/revalidate?offset=$offset")
+            echo "$out"
+            next=$(echo "$out" | jq -r 'select(.done == false) | .next')
+            [ -z "$next" ] && break
+            offset=$next
+          done

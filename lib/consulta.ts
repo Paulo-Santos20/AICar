@@ -1,7 +1,8 @@
 /** Consulta paginada dos anúncios salvos — nunca raspa sites. */
-import { and, asc, desc, eq, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { dateTimeBR } from "./format";
+import { carFamily } from "./pure.ts";
 import { extensionCarRows } from "./queries";
 import { analyses, cars, offers, type OfferDetails } from "./schema";
 
@@ -35,7 +36,8 @@ export type ConsultaFilters = {
   q?: string;
   source?: string;
   seller?: string;
-  year?: string;
+  minYear?: string;
+  maxYear?: string;
   maxPrice?: string;
   maxKm?: string;
   sort?: string;
@@ -47,14 +49,26 @@ function positive(value: string | null | undefined): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-function whereFilters(filters: ConsultaFilters): SQL[] {
+async function whereFilters(filters: ConsultaFilters): Promise<SQL[]> {
   const conditions: SQL[] = [ne(offers.kind, "fipe")];
 
-  const [brand, model, carYear] = (filters.car ?? "").split("|");
-  if (brand && model) {
-    conditions.push(eq(cars.brand, brand), eq(cars.model, model));
-    const year = positive(carYear);
-    if (year != null) conditions.push(eq(cars.year, year));
+  const [brand, name, exactYear] = (filters.car ?? "").split("|");
+  if (brand && name) {
+    conditions.push(eq(cars.brand, brand));
+    const year = positive(exactYear);
+    if (year != null) {
+      conditions.push(eq(cars.model, name), eq(cars.year, year));
+    } else {
+      // O filtro "modelo" agrupa versões e anos pela família canônica da FIPE.
+      const rows = await db()
+        .select({ model: cars.model })
+        .from(cars)
+        .where(eq(cars.brand, brand));
+      const models = [
+        ...new Set(rows.map((row) => row.model).filter((model) => carFamily(brand, model) === name)),
+      ];
+      conditions.push(models.length ? inArray(cars.model, models) : sql`false`);
+    }
   }
 
   const q = filters.q?.trim();
@@ -73,8 +87,10 @@ function whereFilters(filters: ConsultaFilters): SQL[] {
     conditions.push(sql`btrim(${offers.details}->>'seller') = ${filters.seller}`);
   }
 
-  const year = positive(filters.year);
-  if (year != null) conditions.push(sql`coalesce(${offers.year}, ${cars.year}) = ${year}`);
+  const from = positive(filters.minYear);
+  const to = positive(filters.maxYear);
+  if (from != null) conditions.push(sql`coalesce(${offers.year}, ${cars.year}) >= ${from}`);
+  if (to != null) conditions.push(sql`coalesce(${offers.year}, ${cars.year}) <= ${to}`);
 
   const maxPrice = positive(filters.maxPrice);
   if (maxPrice != null) conditions.push(sql`${offers.price} <= ${maxPrice}`);
@@ -107,10 +123,18 @@ const selection = {
 };
 
 function orderBy(sort: string | undefined) {
-  if (sort === "menor-preco") return asc(offers.price);
-  if (sort === "maior-preco") return desc(offers.price);
-  if (sort === "menor-km") return asc(offers.mileageKm);
-  return desc(offers.capturedAt);
+  if (sort === "menor-preco") return [asc(offers.price)];
+  if (sort === "maior-preco") return [desc(offers.price)];
+  if (sort === "menor-km") return [asc(offers.mileageKm)];
+  if (sort === "relevantes") {
+    return [
+      desc(offers.promotion),
+      asc(sql`${offers.price} / nullif(${analyses.fipePrice}, 0)`),
+      asc(offers.mileageKm),
+      desc(offers.capturedAt),
+    ];
+  }
+  return [desc(offers.capturedAt)];
 }
 
 export async function queryConsulta(
@@ -118,7 +142,7 @@ export async function queryConsulta(
   offset = 0,
   limit = CONSULTA_PAGE_SIZE,
 ) {
-  const where = and(...whereFilters(filters));
+  const where = and(...(await whereFilters(filters)));
   const [raw, count] = await Promise.all([
     db()
       .select(selection)
@@ -126,7 +150,7 @@ export async function queryConsulta(
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
       .where(where)
-      .orderBy(orderBy(filters.sort))
+      .orderBy(...orderBy(filters.sort))
       .limit(limit)
       .offset(offset),
     db()
@@ -184,10 +208,11 @@ export async function consultaMeta() {
 
   const seen = new Set<string>();
   const options = carRows.flatMap((car) => {
-    const key = `${car.brand}|${car.model}|${car.year}`;
-    if (seen.has(key)) return [];
+    const family = carFamily(car.brand, car.model);
+    const key = `${car.brand}|${family}`;
+    if (!family || seen.has(key)) return [];
     seen.add(key);
-    return [{ key, label: `${car.brand} ${car.model} ${car.year}` }];
+    return [{ key, label: `${car.brand} ${family}` }];
   });
   const years = [
     ...new Set(yearRows.map((row) => row.year ?? row.carYear).filter((year): year is number => Boolean(year))),
@@ -195,10 +220,11 @@ export async function consultaMeta() {
 
   const collectSeen = new Set<string>();
   const collectCars = extensionRows.flatMap(({ c }) => {
-    const key = `${c.brand}|${c.model}|${c.year}`;
-    if (collectSeen.has(key)) return [];
+    const family = carFamily(c.brand, c.model);
+    const key = `${c.brand}|${family}`;
+    if (!family || collectSeen.has(key)) return [];
     collectSeen.add(key);
-    return [{ key, label: `${c.brand} ${c.model} ${c.year}` }];
+    return [{ key, label: `${c.brand} ${family}` }];
   });
 
   const sources = sourceRows

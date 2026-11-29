@@ -22,8 +22,8 @@ export type RankingRefreshResult = {
 };
 
 /**
- * Recalcula um lote com IA. Cada chamada Gemini leva ~30 s, então o cliente
- * percorre os lotes; só o último grava a hora do ranking.
+ * Recalcula um lote com IA. Cada chamada Gemini leva ~30 s, então o chamador
+ * percorre os lotes; cada lote já grava a hora do ranking.
  */
 export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefreshResult> {
   const d = db();
@@ -147,14 +147,13 @@ export async function refreshRanking(offset = 0, limit = 8): Promise<RankingRefr
     });
   }
 
-  if (done) {
-    const notas = scoreRows.filter((s) => allIds.has(s.analysisId)).length;
-    const detail = `${notas} nota(s) · ${total} ficha(s) · ${model}`;
-    await d
-      .insert(rankingState)
-      .values({ id: 1, updatedAt: now, detail })
-      .onConflictDoUpdate({ target: rankingState.id, set: { updatedAt: now, detail } });
-  }
+  // Grava a cada lote: se a função for cortada por timeout, o ranking já avançou.
+  const notas = scoreRows.filter((s) => allIds.has(s.analysisId)).length;
+  const detail = `${notas} nota(s) · ${total} ficha(s) · ${model}`;
+  await d
+    .insert(rankingState)
+    .values({ id: 1, updatedAt: now, detail })
+    .onConflictDoUpdate({ target: rankingState.id, set: { updatedAt: now, detail } });
 
   return {
     updated: changed,

@@ -13,6 +13,7 @@ import {
   parseUsadosbrDetail,
   parseUsadosbrNext,
   parseWebmotorsApi,
+  parseWebmotorsSearchIds,
   parseServishoppingNext,
   parseServishoppingDetail,
   parseLugarCards,
@@ -310,6 +311,11 @@ test("Webmotors: preço, km, ano, foto e link do anúncio", () => {
   assert.equal(ad.photos?.length, 2);
   assert.equal(ad.city, "Recife");
   assert.equal(ad.gearbox, "Manual");
+});
+
+test("Webmotors: IDs da busca identificam quais anúncios ainda estão no ar", () => {
+  assert.deepEqual(parseWebmotorsSearchIds(webmotors), [82506840]);
+  assert.deepEqual(parseWebmotorsSearchIds("Markdown Content: { quebrado"), []);
 });
 
 test("Webmotors: API de detalhe também devolve foto e descrição", () => {

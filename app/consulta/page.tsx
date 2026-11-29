@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function ConsultaPage() {
   const [meta, firstPage] = await Promise.all([
     consultaMeta(),
-    queryConsulta({}, 0, CONSULTA_PAGE_SIZE),
+    queryConsulta({ sort: "relevantes" }, 0, CONSULTA_PAGE_SIZE),
   ]);
 
   return (

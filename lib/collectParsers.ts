@@ -562,6 +562,18 @@ export function parseMobiautoDetail(content: string): OfferDetail | null {
 }
 
 /** Webmotors: JSON da API de detalhe ou, best-effort, o JSON-LD da página. */
+/** IDs da busca da Webmotors, para revalidar quais anúncios ainda estão no ar. */
+export function parseWebmotorsSearchIds(content: string): number[] {
+  try {
+    const data = JSON.parse(content) as { SearchResults?: unknown[] };
+    return (data.SearchResults ?? [])
+      .map((row) => Number(asObj(row)?.UniqueId))
+      .filter((id) => Number.isInteger(id) && id > 0);
+  } catch {
+    return [];
+  }
+}
+
 export function parseWebmotorsDetail(content: string): OfferDetail | null {
   let data: unknown;
   try {

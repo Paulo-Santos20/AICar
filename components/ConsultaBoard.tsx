@@ -296,10 +296,11 @@ export function ConsultaBoard({
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("todas");
   const [seller, setSeller] = useState("");
-  const [year, setYear] = useState("");
+  const [minYear, setMinYear] = useState("");
+  const [maxYear, setMaxYear] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [maxKm, setMaxKm] = useState("");
-  const [sort, setSort] = useState("recentes");
+  const [sort, setSort] = useState("relevantes");
   const [rows, setRows] = useState(initialRows);
   const [count, setCount] = useState(total);
   const [loading, setLoading] = useState(false);
@@ -315,7 +316,7 @@ export function ConsultaBoard({
   const params = useCallback(
     (from: number) => {
       const search = new URLSearchParams();
-      const filters = { car: carKey, q: query, source, seller, year, maxPrice, maxKm, sort };
+      const filters = { car: carKey, q: query, source, seller, minYear, maxYear, maxPrice, maxKm, sort };
       for (const [key, value] of Object.entries(filters)) {
         if (value && value !== "todas") search.set(key, value);
       }
@@ -323,7 +324,7 @@ export function ConsultaBoard({
       search.set("limit", String(PAGE_SIZE));
       return search;
     },
-    [carKey, query, source, seller, year, maxPrice, maxKm, sort],
+    [carKey, query, source, seller, minYear, maxYear, maxPrice, maxKm, sort],
   );
 
   const load = useCallback(
@@ -410,7 +411,7 @@ export function ConsultaBoard({
       {collectCars.length > 0 && (
         <details className="mt-4 border border-rule bg-paper px-3 py-2">
           <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2">
-            em busca pela extensão · {collectCars.length} carros · clique para expandir
+            em busca pela extensão · {collectCars.length} modelos · clique para expandir
           </summary>
           <div className="mt-2 flex flex-wrap gap-2 border-t border-rule pt-2">
             {collectCars.map((car) => (
@@ -433,13 +434,13 @@ export function ConsultaBoard({
         <aside className="h-fit space-y-4 border border-rule bg-paper p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:overscroll-contain">
           <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">filtros</h2>
           <label className="block min-w-0">
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">carro analisado</span>
+            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">modelo analisado</span>
             <select
               value={carKey}
               onChange={(e) => setCarKey(e.target.value)}
               className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
             >
-              <option value="">todos os carros</option>
+              <option value="">todos os modelos</option>
               {cars.map((car) => (
                 <option key={car.key} value={car.key}>
                   {car.label}
@@ -456,17 +457,30 @@ export function ConsultaBoard({
               className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
             />
           </label>
-          <label className="block min-w-0">
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">ano</span>
-            <select
-              value={year}
-              onChange={(e) => setYear(e.target.value)}
-              className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
-            >
-              <option value="">todos</option>
-              {years.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block min-w-0">
+              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">ano de</span>
+              <select
+                value={minYear}
+                onChange={(e) => setMinYear(e.target.value)}
+                className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
+              >
+                <option value="">todos</option>
+                {years.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="block min-w-0">
+              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">ano até</span>
+              <select
+                value={maxYear}
+                onChange={(e) => setMaxYear(e.target.value)}
+                className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
+              >
+                <option value="">todos</option>
+                {years.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+          </div>
           <label className="block min-w-0">
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">preço até (R$)</span>
             <input
@@ -494,6 +508,7 @@ export function ConsultaBoard({
               onChange={(e) => setSort(e.target.value)}
               className="mt-1 w-full min-w-0 border border-rule bg-paper px-2 py-2 text-xs"
             >
+              <option value="relevantes">mais relevantes</option>
               <option value="recentes">mais recentes</option>
               <option value="menor-preco">menor preço</option>
               <option value="maior-preco">maior preço</option>
