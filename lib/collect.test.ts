@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ingestSchema,
   parseCollectedPages,
   parseDetailPages,
   parseMobiautoCards,
@@ -316,6 +317,32 @@ test("Napista: detalhe traz descrição, galeria ordenada e equipamentos", () =>
   assert.match(detail?.photos?.[0] ?? "", /\/1\.jpg$/);
   assert.match(detail?.description ?? "", /97\.000 km/);
   assert.deepEqual(detail?.features, ["Ar condicionado", "Air bag"]);
+});
+
+test("lote dead aceita 404/410 e outra região", () => {
+  const parsed = ingestSchema.parse({
+    analysisId: 1,
+    pages: [
+      {
+        type: "dead",
+        source: "napista.com.br",
+        url: "https://napista.com.br/anuncios/63d9af4b-cb3a-437c-8fa6-e5095841d924",
+        content: "",
+        status: 410,
+        reason: "fora do ar",
+      },
+      {
+        type: "dead",
+        source: "napista.com.br",
+        url: "https://napista.com.br/anuncios/a79ef1fb-143e-4ea1-8a94-a86b8dcc4fdb",
+        content: "",
+        reason: "outra região",
+      },
+    ],
+  });
+  assert.equal(parsed.pages.length, 2);
+  assert.equal(parsed.pages[0].status, 410);
+  assert.equal(parsed.pages[1].reason, "outra região");
 });
 
 test("páginas são roteadas para o parser da fonte", () => {

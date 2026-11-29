@@ -1,4 +1,10 @@
-import { applyCollectedPages, applyDetailPages, collectorAuthorized, ingestSchema } from "@/lib/collect";
+import {
+  applyCollectedPages,
+  applyDeadPages,
+  applyDetailPages,
+  collectorAuthorized,
+  ingestSchema,
+} from "@/lib/collect";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,8 +25,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Busca e detalhe não podem vir juntos" }, { status: 400 });
   }
   try {
-    const result =
-      types.has("detail")
+    const result = types.has("dead")
+      ? await applyDeadPages(analysisId, pages)
+      : types.has("detail")
         ? await applyDetailPages(analysisId, pages)
         : await applyCollectedPages(analysisId, pages);
     return Response.json(result);

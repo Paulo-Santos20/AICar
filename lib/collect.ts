@@ -3,7 +3,7 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
 import { brl } from "./format";
-import { canonicalUrl } from "./pure.ts";
+import { canonicalUrl, isPernambuco } from "./pure.ts";
 import { offerMedian } from "./ranking";
 import { cleanAds, isListingPage } from "./scrape.ts";
 import { analyses, cars, offers as offersTable, runs, type OfferDetails } from "./schema";
@@ -193,6 +193,75 @@ function detailFields(detail: OfferDetail) {
   return fields;
 }
 
+/** Apaga em todas as análises as ofertas grounding de uma URL fora do ar/de outra região. */
+export async function removeDeadOffers(
+  urls: string[],
+  analysisId: number,
+  reason = "fora do ar",
+) {
+  const targets = new Set(urls.map((url) => canonicalUrl(url)).filter(Boolean));
+  if (!targets.size) return { removed: 0, analyses: [] as number[] };
+
+  const existing = await db()
+    .select()
+    .from(offersTable)
+    .where(ne(offersTable.kind, "fipe"));
+  const removed = existing.filter(
+    (offer) =>
+      offer.kind === "grounding" &&
+      offer.url &&
+      targets.has(canonicalUrl(offer.url) ?? ""),
+  );
+  if (!removed.length) return { removed: 0, analyses: [] as number[] };
+
+  const affected = [...new Set(removed.map((offer) => offer.analysisId))];
+  await db()
+    .delete(offersTable)
+    .where(inArray(offersTable.id, removed.map((offer) => offer.id)));
+
+  const analysisRows = await db()
+    .select({ id: analyses.id, fipePrice: analyses.fipePrice })
+    .from(analyses)
+    .where(inArray(analyses.id, affected));
+  for (const row of analysisRows) {
+    const all = await db()
+      .select()
+      .from(offersTable)
+      .where(and(eq(offersTable.analysisId, row.id), ne(offersTable.kind, "fipe")));
+    await db()
+      .update(analyses)
+      .set({ marketMedian: offerMedian(all, row.fipePrice) ?? row.fipePrice })
+      .where(eq(analyses.id, row.id));
+  }
+
+  await db().insert(runs).values({
+    analysisId,
+    provider: "extensao-limpeza",
+    status: "ok",
+    detail: `${removed.length} anúncio(s) removido(s) (${reason}) · ${affected.length} análise(s) recalculada(s)`,
+  });
+  return { removed: removed.length, analyses: affected };
+}
+
+/** Lotes `dead` da extensão: 404/410 ou região diferente de Pernambuco. */
+export async function applyDeadPages(
+  analysisId: number,
+  pages: z.infer<typeof ingestSchema>["pages"],
+) {
+  const [analysis] = await db()
+    .select({ id: analyses.id })
+    .from(analyses)
+    .where(eq(analyses.id, analysisId))
+    .limit(1);
+  if (!analysis) throw new Error("análise não encontrada");
+  const result = await removeDeadOffers(
+    pages.map((page) => page.url),
+    analysisId,
+    pages[0]?.reason || "fora do ar",
+  );
+  return { analysisId, ...result };
+}
+
 /** 2ª passagem: enriquece anúncios existentes; preço, mediana e manuais intactos. */
 export async function applyDetailPages(
   analysisId: number,
@@ -217,11 +286,16 @@ export async function applyDetailPages(
   }
 
   let enriched = 0;
+  const outOfRegion: string[] = [];
   await db().transaction(async (tx) => {
     for (const { url, detail } of details) {
       const key = canonicalUrl(url);
       const offer = key ? byUrl.get(key) : null;
       if (!offer) continue;
+      if (detail.state && !isPernambuco(detail.state) && key) {
+        outOfRegion.push(key);
+        continue;
+      }
       const fields = detailFields(detail);
       if (!Object.keys(fields).length) continue;
       const merged: OfferDetails = {
@@ -271,5 +345,8 @@ export async function applyDetailPages(
     });
   });
 
-  return { analysisId, enriched, pages: details.length };
+  const cleanup = outOfRegion.length
+    ? await removeDeadOffers(outOfRegion, analysisId, "outra região")
+    : { removed: 0 };
+  return { analysisId, enriched, pages: details.length, removed: cleanup.removed };
 }

@@ -232,6 +232,16 @@ export function isPromotion(text: string) {
   );
 }
 
+/** Estado conhecido e diferente de PE fora da mediana; desconhecido fica. */
+export function isPernambuco(value: string | null | undefined) {
+  const state = String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  return /\bpernambuco\b|\bpe\b/.test(state);
+}
+
 /** Completude salva como "9/9" em analyses.completeness.criteria. */
 export function completionPercent(criteria: string | null | undefined) {
   const m = criteria?.match(/^\s*(\d+)\s*\/\s*(\d+)\s*$/);

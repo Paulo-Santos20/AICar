@@ -11,8 +11,10 @@ export const ingestSchema = z.object({
         source: z.enum(["olx.com.br", "webmotors.com.br", "mobiauto.com.br", "napista.com.br"]),
         url: z.string().url().max(2000),
         content: z.string().max(8_000_000),
-        // Busca troca ofertas; detalhe só enriquece as já salvas.
-        type: z.enum(["search", "detail"]).optional(),
+        // Busca troca ofertas; detalhe enriquece; dead apaga anúncio fora do ar/de outra região.
+        type: z.enum(["search", "detail", "dead"]).optional(),
+        status: z.number().int().optional(),
+        reason: z.string().max(40).optional(),
       }),
     )
     .min(1)

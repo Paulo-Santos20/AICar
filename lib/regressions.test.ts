@@ -41,7 +41,7 @@ import {
 } from "./pure.ts";
 import { csvCell, exportUrl, parseWeights, toCsv } from "./export.ts";
 import { detailsPrompt, RANKING_UPDATE_SCHEMA, rankingPrompt } from "./prompts.ts";
-import { isListingPage, parseNapistaItems, parseOlxCards } from "./scrape.ts";
+import { cleanAds, isListingPage, parseNapistaItems, parseOlxCards } from "./scrape.ts";
 
 test("rótulo de chave usa | e não é cortado por comentário de .env", () => {
   const original = process.env.GEMINI_KEYS;
@@ -518,8 +518,23 @@ test("scraper da Napista lê o JSON-LD da busca", () => {
   const html = `<script type="application/ld+json">${JSON.stringify({
     "@type": "SearchResultsPage",
     mainEntity: { itemListElement: [item] },
+  })}</script><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        searchResult: {
+          offers: [
+            {
+              id: "a79ef1fb-143e-4ea1-8a94-a86b8dcc4fdb",
+              location: { city: "Recife", state: "Pernambuco", uf: "PE" },
+            },
+          ],
+        },
+      },
+    },
   })}</script>`;
   const [ad] = parseNapistaItems(html);
+  assert.equal(ad.state, "Pernambuco");
+  assert.equal(ad.city, "Recife");
   assert.equal(ad.price, 65_990);
   assert.equal(ad.mileageKm, 94_000);
   assert.equal(ad.year, 2019);
@@ -527,6 +542,27 @@ test("scraper da Napista lê o JSON-LD da busca", () => {
   assert.equal(ad.condition, "usado");
   assert.deepEqual(ad.photos, ["https://storage.napista.com.br/static/photos/yaris.jpg"]);
   assert.deepEqual(parseNapistaItems("<html>sem json-ld</html>"), []);
+});
+
+test("cleanAds descarta estado conhecido de fora de Pernambuco", () => {
+  const car = { brand: "Toyota", model: "Yaris", year: 2019 };
+  const ad = {
+    title: "Toyota Yaris 1.3 Xl Cvt",
+    price: 65_990,
+    url: "https://napista.com.br/anuncios/a79ef1fb-143e-4ea1-8a94-a86b8dcc4fdb",
+    source: "napista.com.br",
+    mileageKm: 94_000,
+    condition: "usado" as const,
+    auction: false,
+    promotion: false,
+    year: 2019,
+  };
+  assert.equal(cleanAds([{ ...ad, state: "Pernambuco" }], car, null).length, 1);
+  assert.equal(cleanAds([{ ...ad, state: "Pará" }], car, null).length, 0);
+  assert.equal(cleanAds([{ ...ad, state: "PE" }], car, null).length, 1);
+  assert.equal(cleanAds([{ ...ad, state: "Pernambuco (PE)" }], car, null).length, 1);
+  assert.equal(cleanAds([{ ...ad, state: "SP" }], car, null).length, 0);
+  assert.equal(cleanAds([ad], car, null).length, 1);
 });
 
 test("página de listagem não é confundida com anúncio", () => {

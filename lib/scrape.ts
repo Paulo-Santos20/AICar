@@ -9,6 +9,7 @@ import {
   isAuction,
   isPromotion,
   offerMatchesCar,
+  isPernambuco,
   plausiblePrice,
   priceCondition,
   type CarCondition,
@@ -114,9 +115,35 @@ type NapistaItem = {
   offers?: { priceSpecification?: { price?: string | number } }[];
 };
 
+/** A busca da Napista esconde cidade/UF no __NEXT_DATA__, fora do JSON-LD. */
+function napistaLocations(html: string) {
+  const map = new Map<string, { city?: string; state?: string }>();
+  const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!match) return map;
+  try {
+    const data = JSON.parse(match[1]);
+    const offers = data?.props?.pageProps?.searchResult?.offers;
+    for (const offer of Array.isArray(offers) ? offers : []) {
+      if (!offer?.id) continue;
+      map.set(String(offer.id), {
+        city: text(offer.location?.city),
+        state: text(offer.location?.state ?? offer.location?.uf),
+      });
+    }
+  } catch {
+    // HTML sem dados hidratados: segue só com o JSON-LD.
+  }
+  return map;
+}
+
+function text(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+}
+
 /** JSON-LD `SearchResultsPage` da Napista: lista completa, com ano e km. */
 export function parseNapistaItems(html: string): ScrapedAd[] {
   const out: ScrapedAd[] = [];
+  const locations = napistaLocations(html);
   for (const match of html.matchAll(
     /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi,
   )) {
@@ -140,7 +167,10 @@ export function parseNapistaItems(html: string): ScrapedAd[] {
         );
         if (!url || !title || !Number.isFinite(price) || price <= 0) continue;
         const year = Number(String(item.modelDate ?? "").slice(0, 4)) || null;
+        const location = locations.get(url.split("/").pop() ?? "");
         out.push({
+          city: location?.city || undefined,
+          state: location?.state || undefined,
           title: title.slice(0, 180),
           price,
           url,
@@ -191,6 +221,7 @@ export function cleanAds(
     const url = canonicalUrl(ad.url);
     if (!url || seen.has(url)) continue;
     if (!plausiblePrice(ad.price, fipe)) continue;
+    if (ad.state && !isPernambuco(ad.state)) continue;
     if (ad.year != null && Math.abs(ad.year - car.year) > 1) continue;
     if (!offerMatchesCar({ model: car.model, year: car.year }, ad.title, ad.title)) continue;
     seen.add(url);

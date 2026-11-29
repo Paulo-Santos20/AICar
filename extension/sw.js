@@ -24,7 +24,11 @@ async function fetchText(url, tries = 2) {
   for (let i = 0; i < tries; i++) {
     try {
       const response = await fetch(url, { credentials: "include", cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        const error = new Error(`HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
       return await response.text();
     } catch (error) {
       last = error;
@@ -58,6 +62,27 @@ async function ingest(base, headers, analysisId, pages) {
   return response.json();
 }
 
+/** 404/410 e anúncio de outro estado saem do banco em todas as análises. */
+async function reportDead(base, headers, analysisId, dead) {
+  if (!dead.length) return 0;
+  try {
+    const response = await fetch(`${base}/api/collect/ingest`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ analysisId, pages: dead }),
+    });
+    if (!response.ok) return 0;
+    const result = await response.json();
+    return result.removed || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function deadPage(url, source, status, reason) {
+  return { type: "dead", source, url, content: "", status, reason };
+}
+
 function detailTarget(url, source) {
   if (source === "webmotors.com.br" && url.includes("/comprar/")) {
     return url.replace(
@@ -71,24 +96,29 @@ function detailTarget(url, source) {
 
 async function collectDetails(base, headers, analysisId, result) {
   const pages = [];
+  const dead = [];
   for (const raw of (result.detailUrls || []).slice(0, DETAIL_LIMIT)) {
     const source = sourceOf(raw);
     try {
       const content = await fetchText(detailTarget(raw, source), 1);
       pages.push({ type: "detail", source, url: raw, content });
-    } catch {
-      // Um anúncio indisponível não invalida os demais.
+    } catch (error) {
+      if (error.status === 404 || error.status === 410) {
+        dead.push(deadPage(raw, source, error.status, "fora do ar"));
+      }
     }
     await delay(700);
   }
-  if (!pages.length) return 0;
+  const removed = await reportDead(base, headers, analysisId, dead);
+  if (!pages.length) return removed;
   const enriched = await ingest(base, headers, analysisId, pages);
-  return enriched.enriched || 0;
+  return (enriched.enriched || 0) + removed;
 }
 
 /** Varre fotos faltantes em lotes retomáveis, sem mexer em preço nem mediana. */
 async function backfillPhotos(base, headers) {
   let enriched = 0;
+  let removed = 0;
   let batches = 0;
   let pending = 0;
   while (batches < BACKFILL_BATCHES) {
@@ -101,19 +131,25 @@ async function backfillPhotos(base, headers) {
     let batchEnriched = 0;
     for (const group of groups.slice(0, GROUPS_PER_TICK)) {
       const pages = [];
+      const dead = [];
       for (const { url, source } of group.urls || []) {
         try {
           const content = await fetchText(detailTarget(url, source), 1);
           pages.push({ type: "detail", source, url, content });
-        } catch {
-          // Anúncio fora do ar não bloqueia os outros.
+        } catch (error) {
+          if (error.status === 404 || error.status === 410) {
+            dead.push(deadPage(url, source, error.status, "fora do ar"));
+          }
         }
         await delay(300);
       }
+      const dropped = await reportDead(base, headers, group.analysisId, dead);
+      removed += dropped;
+      batchEnriched += dropped;
       if (!pages.length) continue;
       try {
         const result = await ingest(base, headers, group.analysisId, pages);
-        const count = result.enriched || 0;
+        const count = (result.enriched || 0) + (result.removed || 0);
         batchEnriched += count;
         enriched += count;
       } catch (error) {
@@ -124,7 +160,7 @@ async function backfillPhotos(base, headers) {
     // Nada saiu da fila: são anúncios mortos. Outro ciclo tenta de novo.
     if (!batchEnriched) break;
   }
-  return { enriched, batches, pending };
+  return { enriched, removed, batches, pending };
 }
 
 async function stopSweep(reason) {
@@ -141,13 +177,13 @@ async function sweepTick(base, headers) {
   } catch (error) {
     await log(`fotos: ${error.message}`);
     await stopSweep("interrompida por erro");
-    return { enriched: 0, batches: 0, pending: 0 };
+    return { enriched: 0, removed: 0, batches: 0, pending: 0 };
   }
   const { sweepStalled = 0 } = await chrome.storage.local.get("sweepStalled");
-  const stalled = result.enriched ? 0 : sweepStalled + 1;
+  const stalled = result.enriched || result.removed ? 0 : sweepStalled + 1;
   await chrome.storage.local.set({ sweepStalled: stalled });
   await log(
-    `fotos: ${result.enriched} anúncio(s) em ${result.batches} lote(s) · ${result.pending} pendente(s)`,
+    `fotos: ${result.enriched} anúncio(s) · ${result.removed} removido(s) em ${result.batches} lote(s) · ${result.pending} pendente(s)`,
   );
   if (!result.pending) await stopSweep("concluída");
   else if (stalled >= MAX_STALLED) await stopSweep("pausada sem progresso");
@@ -226,7 +262,7 @@ async function run() {
     await delay(1000);
   }
   await chrome.storage.local.set({ cursor: (cursor + batch.length) % cars.length });
-  let photos = { enriched: 0, batches: 0, pending: 0 };
+  let photos = { enriched: 0, removed: 0, batches: 0, pending: 0 };
   const { sweeping } = await chrome.storage.local.get("sweeping");
   if (!sweeping) {
     try {

@@ -21,9 +21,9 @@ function searchUrls(car) {
     // OLX pagina com `o`; Mobiauto com `page`; Napista não pagina, mas o ano muda o resultado.
     olx: [1, 2].map((o) => `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${query}&o=${o}`),
     webmotors: [
-      `https://www.webmotors.com.br/carros/brasil/${brand}/${model}?anoDe=${year - 1}&anoAte=${year + 1}`,
+      `https://www.webmotors.com.br/carros/estado-pe/${brand}/${model}?anoDe=${year - 1}&anoAte=${year + 1}`,
     ],
-    mobiauto: [1, 2].map((page) => `https://www.mobiauto.com.br/comprar/carros/brasil/${brand}/${model}?page=${page}`),
+    mobiauto: [1, 2].map((page) => `https://www.mobiauto.com.br/comprar/carros/pe/${brand}/${model}?page=${page}`),
     napista: [year - 1, year, year + 1].map(
       (y) => `https://napista.com.br/busca/${brand}/${model}/${y}`,
     ),
