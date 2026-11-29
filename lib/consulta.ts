@@ -1,6 +1,5 @@
 /** Consulta paginada dos anúncios salvos — nunca raspa sites. */
 import { and, asc, desc, eq, ne, sql, type SQL } from "drizzle-orm";
-import { APPROVED_SOURCES } from "./collect";
 import { db } from "./db";
 import { dateTimeBR } from "./format";
 import { extensionCarRows } from "./queries";
@@ -202,13 +201,9 @@ export async function consultaMeta() {
     return [{ key, label: `${c.brand} ${c.model} ${c.year}` }];
   });
 
-  const counts = new Map(
-    sourceRows.filter((row) => Boolean(row.source)).map((row) => [row.source as string, row.n]),
-  );
-  const sources = [...new Set(["manual", ...APPROVED_SOURCES, ...counts.keys()])].map((key) => ({
-    key,
-    label: counts.get(key) ? `${key} · ${counts.get(key)}` : key,
-  }));
+  const sources = sourceRows
+    .filter((row) => Boolean(row.source))
+    .map((row) => ({ key: row.source as string, label: `${row.source} · ${row.n}` }));
   const sellers = sellerRows
     .filter((row) => Boolean(row.seller))
     .map((row) => ({ key: row.seller, label: `${row.seller} · ${row.n}` }));

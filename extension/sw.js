@@ -45,14 +45,39 @@ async function cooldownSource(source, error) {
   await chrome.storage.local.set({ sourceCooldown: { ...sourceCooldown, [source]: Date.now() } });
 }
 
+/** O proxy ora devolve markdown, ora um envelope com `data.content`. */
+function jinaPayload(text, marker = "") {
+  let raw = text;
+  try {
+    const outer = JSON.parse(raw);
+    if (typeof outer?.data?.content === "string") raw = outer.data.content;
+  } catch {
+    // Já é o conteúdo cru.
+  }
+  const md = raw.indexOf("Markdown Content:");
+  if (md >= 0) raw = raw.slice(md + "Markdown Content:".length).trimStart();
+  if (marker) {
+    const start = raw.indexOf(marker);
+    if (start >= 0) raw = raw.slice(start);
+  }
+  return raw;
+}
+
 async function collectWebmotors(searchUrl) {
-  // A API devolve 403 intermitente; a homepage primeiro costuma liberar a sessão.
-  await fetchText("https://www.webmotors.com.br/", 1).catch(() => {});
-  await delay(2500);
   const api =
     `https://www.webmotors.com.br/api/search/car?url=${encodeURIComponent(searchUrl)}` +
     "&displayPerPage=47&actualPage=1&showMenu=true&showCount=true&showBreadCrumb=true&order=1&mediaZeroKm=true";
-  return fetchText(api, 3, { accept: "application/json" });
+  try {
+    // A API devolve 403 intermitente; a homepage primeiro costuma liberar a sessão.
+    await fetchText("https://www.webmotors.com.br/", 1).catch(() => {});
+    await delay(2500);
+    return await fetchText(api, 3, { accept: "application/json" });
+  } catch (error) {
+    if (!/403/.test(String(error?.status ?? error?.message ?? error))) throw error;
+    // PerimeterX bloqueia a IP do navegador; o proxy devolve o mesmo JSON.
+    const proxied = await fetchText(`https://r.jina.ai/${api}`, 2, { accept: "application/json" });
+    return jinaPayload(proxied, '{"SearchResults"');
+  }
 }
 
 async function ingest(base, headers, analysisId, pages) {
@@ -97,17 +122,27 @@ function detailTarget(url, source) {
   return url;
 }
 
+async function fetchDetail(url, source) {
+  const target = detailTarget(url, source);
+  const headers = source === "webmotors.com.br" ? { accept: "application/json" } : {};
+  try {
+    return await fetchText(target, 1, headers);
+  } catch (error) {
+    if (source !== "webmotors.com.br" || !/403/.test(String(error?.status ?? error?.message ?? error))) {
+      throw error;
+    }
+    const proxied = await fetchText(`https://r.jina.ai/${target}`, 1, headers);
+    return jinaPayload(proxied);
+  }
+}
+
 async function collectDetails(base, headers, analysisId, result) {
   const pages = [];
   const dead = [];
   for (const raw of (result.detailUrls || []).slice(0, DETAIL_LIMIT)) {
     const source = sourceOf(raw);
     try {
-      const content = await fetchText(
-        detailTarget(raw, source),
-        1,
-        source === "webmotors.com.br" ? { accept: "application/json" } : {},
-      );
+      const content = await fetchDetail(raw, source);
       pages.push({ type: "detail", source, url: raw, content });
     } catch (error) {
       if (error.status === 404 || error.status === 410) {
@@ -141,11 +176,7 @@ async function backfillPhotos(base, headers) {
       const dead = [];
       for (const { url, source } of group.urls || []) {
         try {
-          const content = await fetchText(
-            detailTarget(url, source),
-            1,
-            source === "webmotors.com.br" ? { accept: "application/json" } : {},
-          );
+          const content = await fetchDetail(url, source);
           pages.push({ type: "detail", source, url, content });
         } catch (error) {
           if (error.status === 404 || error.status === 410) {

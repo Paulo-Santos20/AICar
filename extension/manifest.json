@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CARAÍ — coletor de preços",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Varre 15 fontes de anúncios de PE com o IP do navegador e envia os preços ao CARAÍ.",
   "permissions": ["alarms", "storage", "clipboardWrite"],
   "host_permissions": [
@@ -21,6 +21,7 @@
     "https://www.pernambucoautos.com.br/*",
     "https://seminovos.localiza.com/*",
     "https://carregados.com.br/*",
+    "https://r.jina.ai/*",
     "https://aicar-alpha.vercel.app/*",
     "http://localhost:3000/*"
   ],

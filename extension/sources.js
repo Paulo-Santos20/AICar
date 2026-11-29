@@ -14,7 +14,8 @@ function slug(value) {
 function searchUrls(car) {
   const family = car.family || car.model.split(" ")[0];
   const year = Number(car.year);
-  const brand = slug(car.brand);
+  // A FIPE traz "VW - VolksWagen" e "GM - Chevrolet"; os sites usam só a marca final.
+  const brand = slug(String(car.brand).split(" - ").pop()?.trim() || car.brand);
   const model = slug(family);
   return {
     // OLX pagina com `o`; Mobiauto com `page`; Napista não pagina, mas o ano muda o resultado.
