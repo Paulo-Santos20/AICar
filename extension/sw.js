@@ -46,14 +46,24 @@ async function ingest(base, headers, analysisId, pages) {
   return response.json();
 }
 
+function detailTarget(url, source) {
+  if (source === "webmotors.com.br" && url.includes("/comprar/")) {
+    return url.replace(
+      "https://www.webmotors.com.br/comprar/",
+      "https://www.webmotors.com.br/api/detail/car/",
+    );
+  }
+  if (source === "mobiauto.com.br" && !new URL(url).search) return `${url}?page=detail`;
+  return url;
+}
+
 async function collectDetails(base, headers, analysisId, result) {
   const pages = [];
   for (const raw of (result.detailUrls || []).slice(0, DETAIL_LIMIT)) {
-    const url =
-      raw.includes("mobiauto.com.br") && !new URL(raw).search ? `${raw}?page=detail` : raw;
+    const source = sourceOf(raw);
     try {
-      const content = await fetchText(url, 1);
-      pages.push({ type: "detail", source: sourceOf(url), url, content });
+      const content = await fetchText(detailTarget(raw, source), 1);
+      pages.push({ type: "detail", source, url: raw, content });
     } catch {
       // Um anúncio indisponível não invalida os demais.
     }
@@ -62,6 +72,34 @@ async function collectDetails(base, headers, analysisId, result) {
   if (!pages.length) return 0;
   const enriched = await ingest(base, headers, analysisId, pages);
   return enriched.enriched || 0;
+}
+
+/** Preenche fotos de anúncios antigos, sem mexer em preço nem mediana. */
+async function backfillPhotos(base, headers) {
+  const response = await fetch(`${base}/api/collect/missing`, { headers, cache: "no-store" });
+  if (!response.ok) throw new Error(`fotos: HTTP ${response.status}`);
+  const { groups = [] } = await response.json();
+  let enriched = 0;
+  for (const group of groups) {
+    const pages = [];
+    for (const { url, source } of group.urls || []) {
+      try {
+        const content = await fetchText(detailTarget(url, source), 1);
+        pages.push({ type: "detail", source, url, content });
+      } catch {
+        // Anúncio fora do ar não bloqueia os outros.
+      }
+      await delay(500);
+    }
+    if (!pages.length) continue;
+    try {
+      const result = await ingest(base, headers, group.analysisId, pages);
+      enriched += result.enriched || 0;
+    } catch (error) {
+      await log(`fotos: ${error.message}`);
+    }
+  }
+  return enriched;
 }
 
 async function collectCar(car, base, headers) {
@@ -78,6 +116,12 @@ async function collectCar(car, base, headers) {
       type: "search",
       source: "mobiauto.com.br",
       url: urls.mobiauto,
+      content,
+    })),
+    fetchText(urls.napista).then((content) => ({
+      type: "search",
+      source: "napista.com.br",
+      url: urls.napista,
       content,
     })),
   ]);
@@ -122,8 +166,14 @@ async function run() {
     await delay(1000);
   }
   await chrome.storage.local.set({ cursor: (cursor + batch.length) % cars.length });
-  await log(messages.join(" · "));
-  return { messages };
+  let photos = 0;
+  try {
+    photos = await backfillPhotos(base, headers);
+  } catch (error) {
+    await log(`fotos: ${error.message}`);
+  }
+  await log(`${messages.join(" · ")}${photos ? ` · ${photos} foto(s) antigas` : ""}`);
+  return { messages, photos };
 }
 
 chrome.runtime.onInstalled.addListener(() => {

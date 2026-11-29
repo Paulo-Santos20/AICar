@@ -17,6 +17,7 @@ function searchUrls(car) {
     olx: `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${encodeURIComponent(`${car.brand} ${family} ${car.year}`)}`,
     webmotors: `https://www.webmotors.com.br/carros/brasil/${slug(car.brand)}/${slug(family)}?anoDe=${car.year}&anoAte=${car.year}`,
     mobiauto: `https://www.mobiauto.com.br/comprar/carros/brasil/${slug(car.brand)}/${slug(family)}`,
+    napista: `https://napista.com.br/busca/${slug(car.brand)}/${slug(family)}/${car.year}`,
   };
 }
 

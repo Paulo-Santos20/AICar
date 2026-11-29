@@ -76,6 +76,40 @@ function httpUrls(values: unknown[]): string[] {
     .slice(0, 12);
 }
 
+const WM_PHOTO_BASE = "https://image.webmotors.com.br/_fotos/anunciousados/gigante/";
+
+/** Webmotors guarda o caminho da foto em `PhotoPath` ou `Media.Photos[]`. */
+function wmPhotos(rec: Obj): string[] {
+  const media = asObj(rec.Media) ?? {};
+  const list = Array.isArray(media.Photos) ? media.Photos : [];
+  const paths = [rec.PhotoPath, ...list.map((item) => asObj(item)?.PhotoPath ?? asObj(item)?.photoPath)];
+  const urls = paths
+    .filter((p): p is string => typeof p === "string" && p.length > 0)
+    .map((p) => {
+      if (p.startsWith("http")) return p;
+      if (/sem.?foto|placeholder|indispon/i.test(p)) return "";
+      return `${WM_PHOTO_BASE}${p.replace(/\\/g, "/").replace(/^\/+/, "")}`;
+    })
+    .filter(Boolean);
+  return [...new Set(urls)].slice(0, 12);
+}
+
+function wmFields(rec: Obj): OfferDetail {
+  const spec = asObj(rec.Specification) ?? {};
+  const seller = asObj(rec.Seller) ?? {};
+  const color = asObj(spec.Color);
+  return {
+    photos: wmPhotos(rec),
+    version: text(spec.Version) || undefined,
+    city: text(seller.City) || undefined,
+    state: text(seller.State) || undefined,
+    color: text(color?.Primary ?? color?.Value ?? color) || undefined,
+    fuel: text(spec.Fuel) || undefined,
+    gearbox: text(spec.Transmission) || undefined,
+    seller: text(seller.FantasyName) || undefined,
+  };
+}
+
 function jsonLdBlocks(html: string): unknown[] {
   const blocks: unknown[] = [];
   for (const match of html.matchAll(
@@ -143,6 +177,7 @@ export function parseWebmotorsApi(content: string): ScrapedAd[] {
       condition: priceCondition(title, "usado", km ? Math.round(km) : null),
       auction: Boolean(spec.Auction) || isAuction(title),
       promotion: isPromotion(title),
+      ...wmFields(ad),
       year,
     });
   }
@@ -249,11 +284,16 @@ export function parseOlxDetail(content: string): OfferDetail | null {
     const offer = asObj(asObj(block)?.makesOffer);
     const car = asObj(offer?.itemOffered);
     if (!car || text(car["@type"]) !== "Car") continue;
-    const images = Array.isArray(car.image) ? car.image : [];
+    const images = Array.isArray(car.image) ? car.image : [car.image].filter(Boolean);
+    const year = Number(text(car.modelDate).slice(0, 4)) || undefined;
     return {
       description: cleanText(car.description),
       photos: httpUrls(images),
       seller: text(asObj(block)?.name) || undefined,
+      version: text(car.model) || undefined,
+      fuel: text(car.fuelType) || undefined,
+      gearbox: text(car.vehicleTransmission) || undefined,
+      ...(year ? { year } : {}),
     };
   }
   return null;
@@ -293,8 +333,24 @@ export function parseMobiautoDetail(content: string): OfferDetail | null {
   return detail;
 }
 
-/** Webmotors é best-effort: quando o anti-bot deixa passar, usa o JSON-LD. */
+/** Webmotors: JSON da API de detalhe ou, best-effort, o JSON-LD da página. */
 export function parseWebmotorsDetail(content: string): OfferDetail | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    data = null;
+  }
+  const rec = asObj(data);
+  if (rec && (num(rec.UniqueId) || wmPhotos(rec).length)) {
+    const fields = wmFields(rec);
+    const description = cleanText(rec.LongComment);
+    if (description) fields.description = description;
+    const spec = asObj(rec.Specification) ?? {};
+    const year = num(spec.YearModel) ?? num(spec.YearFabrication);
+    if (year) fields.year = year;
+    if (Object.values(fields).some(Boolean)) return fields;
+  }
   for (const block of jsonLdBlocks(content)) {
     const root = asObj(block);
     const car = asObj(root?.itemOffered) ?? (text(root?.["@type"]) === "Car" ? root : null);

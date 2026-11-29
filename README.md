@@ -69,7 +69,10 @@ chave de API: envia HTML/JSON bruto para `/api/collect/ingest` com um
 `extension/README.md` para instalar. Tudo corre em segundo plano, sem abrir abas:
 a busca e um detalhe de até 6 anúncios por carro entram no mesmo lote. Os detalhes
 (fotos, descrição, cidade, cor, câmbio e itens de série) alimentam `/consulta`,
-que mostra todos os anúncios salvos por loja com filtros e ordenação.
+que mostra todos os anúncios salvos por loja com filtros e ordenação. A busca da
+OLX não traz foto no card, então a foto vem do detalhe; a Webmotors lê
+`PhotoPath`/`Media.Photos` da API e a Napista lê `image` do JSON-LD. Anúncios
+antigos sem foto são preenchidos por `/api/collect/missing` a cada ciclo.
 
 ## Limites conhecidos
 

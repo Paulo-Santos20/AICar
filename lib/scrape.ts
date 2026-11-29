@@ -107,6 +107,7 @@ function parseKm(value: unknown): number | null {
 type NapistaItem = {
   "@id"?: string;
   name?: string;
+  image?: string | string[];
   modelDate?: string;
   mileageFromOdometer?: unknown;
   itemCondition?: string;
@@ -149,6 +150,11 @@ export function parseNapistaItems(html: string): ScrapedAd[] {
           auction: isAuction(title),
           promotion: isPromotion(title),
           year,
+          photos: Array.isArray(item.image)
+            ? item.image.filter((p) => p.startsWith("http")).slice(0, 12)
+            : item.image?.startsWith("http")
+              ? [item.image]
+              : undefined,
         });
       }
     }

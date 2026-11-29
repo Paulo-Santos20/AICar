@@ -509,6 +509,7 @@ test("scraper da Napista lê o JSON-LD da busca", () => {
     "@type": "Vehicle",
     "@id": "https://napista.com.br/anuncios/a79ef1fb-143e-4ea1-8a94-a86b8dcc4fdb",
     name: "Toyota Yaris 1.3 Xl Plus Tech Cvt",
+    image: "https://storage.napista.com.br/static/photos/yaris.jpg",
     modelDate: "2019",
     mileageFromOdometer: "94000 KMT",
     itemCondition: "UsedCondition",
@@ -524,6 +525,7 @@ test("scraper da Napista lê o JSON-LD da busca", () => {
   assert.equal(ad.year, 2019);
   assert.equal(ad.source, "napista.com.br");
   assert.equal(ad.condition, "usado");
+  assert.deepEqual(ad.photos, ["https://storage.napista.com.br/static/photos/yaris.jpg"]);
   assert.deepEqual(parseNapistaItems("<html>sem json-ld</html>"), []);
 });
 

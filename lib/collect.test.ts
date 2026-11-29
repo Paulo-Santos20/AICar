@@ -5,6 +5,7 @@ import {
   parseDetailPages,
   parseMobiautoCards,
   parseMobiautoDetail,
+  parseWebmotorsDetail,
   parseMobiautoNext,
   parseOlxDetail,
   parseWebmotorsApi,
@@ -16,6 +17,17 @@ const webmotors = JSON.stringify({
     {
       UniqueId: 82506840,
       Prices: { Price: 63990 },
+      PhotoPath: "2026\\202609\\20260909\\onix-WMIMAGEM02084334576.jpg",
+      Media: {
+        Photos: [
+          { PhotoPath: "2026\\202609\\20260909\\onix-WMIMAGEM0209200444.jpg" },
+        ],
+      },
+      Seller: {
+        City: { Value: "Recife" },
+        State: { Value: "PE" },
+        FantasyName: { Value: "Loja Teste" },
+      },
       Specification: {
         Make: { Value: "Chevrolet" },
         Model: { Value: "Onix" },
@@ -25,6 +37,9 @@ const webmotors = JSON.stringify({
         Odometer: 27000,
         NumberPorts: 4,
         Auction: false,
+        Fuel: "Gasolina e álcool",
+        Transmission: "Manual",
+        Color: { Primary: "Prata" },
       },
     },
   ],
@@ -103,13 +118,34 @@ const olxDetailHtml = `<html><script type="application/ld+json">${JSON.stringify
   },
 })}</script></html>`;
 
-test("Webmotors: preço, km, ano e link do anúncio", () => {
+test("Webmotors: preço, km, ano, foto e link do anúncio", () => {
   const [ad] = parseWebmotorsApi(webmotors);
   assert.equal(ad.price, 63990);
   assert.equal(ad.mileageKm, 27000);
   assert.equal(ad.year, 2022);
   assert.equal(ad.source, "webmotors.com.br");
   assert.ok(ad.url.endsWith("/2022-2022/82506840"));
+  assert.equal(
+    ad.photos?.[0],
+    "https://image.webmotors.com.br/_fotos/anunciousados/gigante/2026/202609/20260909/onix-WMIMAGEM02084334576.jpg",
+  );
+  assert.equal(ad.photos?.length, 2);
+  assert.equal(ad.city, "Recife");
+  assert.equal(ad.gearbox, "Manual");
+});
+
+test("Webmotors: API de detalhe também devolve foto e descrição", () => {
+  const detail = parseWebmotorsDetail(
+    JSON.stringify({
+      UniqueId: 82506840,
+      PhotoPath: "2026\\202609\\20260909\\onix-WMIMAGEM02084334576.jpg",
+      LongComment: "Carro revisado, IPVA pago.",
+      Specification: { YearModel: "2022" },
+    }),
+  );
+  assert.equal(detail?.year, 2022);
+  assert.match(detail?.description ?? "", /IPVA pago/);
+  assert.equal(detail?.photos?.length, 1);
 });
 
 test("Mobiauto: cards lidos do DOM viram ofertas", () => {
