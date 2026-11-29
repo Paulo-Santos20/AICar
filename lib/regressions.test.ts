@@ -147,6 +147,15 @@ test("só entra o anúncio da versão pedida; agregador e preço-chamariz fora",
     ),
     false,
   );
+  // Página de loja lista outros anos/motores no corpo; o título decide.
+  assert.equal(
+    offerMatchesCar(
+      etios,
+      "Etios X Sedan 1.5 Aut. 2021. Veja também 2018, 2019 e 1.3 Mec.",
+      "Etios X Sedan 1.5 Aut. 2021",
+    ),
+    true,
+  );
   assert.equal(
     priceForListing("Etios X Sedan 1.5 Aut. 2021 por R$ 68.900,00 em Recife", etios.model, 70710),
     68900,

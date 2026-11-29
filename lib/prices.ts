@@ -19,8 +19,8 @@ import { webSearch, type SearchHit } from "./search";
 import { analysisQueue, analyses, cars, offers as offersTable, runs } from "./schema";
 
 const MAX_RETRIES = 3;
-// `prefer` traz resultados mesmo com nome longo de modelo; o filtro de host abaixo
-// garante que só estes domínios entrem (modo `restrict` devolve 0 com a mesma query).
+// Uma busca por domínio: com `prefer` e todos os sites o Tavily ignorava o
+// `site:` e devolvia quase só OLX; `restrict` garante a rotação real.
 const DOMAINS = [
   "olx.com.br",
   "webmotors.com.br",
@@ -63,15 +63,15 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
     const area = AREAS[new Date().getUTCHours() % AREAS.length];
     const groups = await Promise.all(
       SEARCHES.map(async ({ term, condition }, i) => {
-        // Cada condição mira um site diferente; `prefer` ainda deixa os demais entrar.
+        // Cada condição mira um site diferente: três domínios por verificação.
         const site = DOMAINS[(analysisId + i * 2) % DOMAINS.length];
-        const query = `site:${site} ${row.c.brand} ${row.c.model} ${row.c.year} ${term} preço anúncio loja ${area}`;
+        const query = `${row.c.brand} ${row.c.model} ${row.c.year} ${term} preço anúncio loja ${area}`;
         try {
           return {
             condition,
             hits: await webSearch(query, 10, {
-              domains: DOMAINS,
-              country: "brazil",
+              domains: [site],
+              // Tavily devolve 0 resultados com country + include_domains_mode=restrict.
               maxAgeHours: 24,
               rawContent: true,
             }),
@@ -97,7 +97,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         // Tabela FIPE é referência, não anúncio de loja.
         if (/tabela-fipe|fipe\./i.test(url)) continue;
         const text = `${hit.title} ${hit.content}`;
-        if (isAggregator(`${text} ${hit.url}`)) continue;
+        if (isAggregator(`${hit.title} ${hit.url}`)) continue;
         if (!offerMatchesCar({ model: row.c.model, year: row.c.year }, text, hit.title)) continue;
         const price =
           priceForListing(text, row.c.model, row.a.fipePrice) ??

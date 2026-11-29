@@ -47,32 +47,20 @@ export function offerMatchesCar(
   text: string,
   title = "",
 ) {
-  const hay = text.toLowerCase();
-  const headline = title.toLowerCase();
+  // Página de loja mistura vários carros no texto; o título é o anúncio.
+  const headline = (title || text).toLowerCase();
   const model = car.model.toLowerCase();
-  if (!hay.includes(model.split(" ")[0])) return false;
+  if (!headline.includes(model.split(" ")[0])) return false;
   const wantsAuto = /\baut\b|\bcvt\b/.test(model);
   const wantsManual = /\bmec\b|\bmanual\b/.test(model);
-  // O texto do resultado mistura vários anúncios da loja; o título é o anúncio.
-  if (headline) {
-    if (wantsAuto && /\bmec\b|\bmanual\b/.test(headline) && !/\baut\b|\bcvt\b/.test(headline)) {
-      return false;
-    }
-    if (wantsManual && /\baut\b|\bcvt\b/.test(headline) && !/\bmec\b|\bmanual\b/.test(headline)) {
-      return false;
-    }
-    const titleYears = [...headline.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
-    if (titleYears.length && !titleYears.some((y) => Math.abs(y - car.year) <= 1)) return false;
-  }
-  if (wantsAuto !== wantsManual) {
-    const hasManual = /\bmec\b|\bmanual\b/.test(hay);
-    const hasAuto = /\baut\b|\bcvt\b/.test(hay);
-    if (wantsManual && !hasManual) return false;
-    if (wantsAuto && hasManual && !hasAuto) return false;
-  }
+  const hasManual = /\bmec\b|\bmanual\b/.test(headline);
+  const hasAuto = /\baut\b|\bcvt\b/.test(headline);
+  if (wantsManual && !hasManual && hasAuto) return false;
+  if (wantsAuto && hasManual && !hasAuto) return false;
   const engine = model.match(/\b\d\.\d\b/)?.[0];
-  if (engine && !hay.includes(engine)) return false;
-  const years = [...hay.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
+  const titleEngine = headline.match(/\b\d\.\d\b/)?.[0];
+  if (engine && titleEngine && engine !== titleEngine) return false;
+  const years = [...headline.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
   if (years.length && !years.some((y) => Math.abs(y - car.year) <= 1)) return false;
   return true;
 }

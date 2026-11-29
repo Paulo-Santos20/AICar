@@ -31,7 +31,7 @@ export async function webSearch(
         include_answer: false,
         include_raw_content: options.rawContent ? "markdown" : false,
         ...(options.domains?.length
-          ? { include_domains: options.domains, include_domains_mode: "prefer" }
+          ? { include_domains: options.domains, include_domains_mode: "restrict" }
           : {}),
         ...(options.country ? { country: options.country } : {}),
         ...(options.maxAgeHours ? { max_age_hours: options.maxAgeHours } : {}),
