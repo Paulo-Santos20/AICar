@@ -219,14 +219,18 @@ async function collectCar(car, base, headers) {
   );
 
   const pages = [];
+  const failed = new Set();
   for (let i = 0; i < settled.length; i++) {
     if (settled[i].status === "fulfilled") pages.push(settled[i].value);
-    else await cooldownSource(active[i].source, settled[i].reason);
+    else {
+      failed.add(active[i].source);
+      await cooldownSource(active[i].source, settled[i].reason);
+    }
   }
-  if (!pages.length) throw new Error(`${car.model}: nenhuma fonte respondeu`);
+  if (!pages.length) throw new Error(`${car.model}: nenhuma fonte respondeu (${[...failed].join(", ")})`);
   const result = await ingest(base, headers, car.id, pages);
   const details = await collectDetails(base, headers, car.id, result);
-  return `${car.model} ${car.year}: ${pages.length} páginas · ${result.offers} ofertas${details ? ` · ${details} detalhes` : ""}`;
+  return `${car.model} ${car.year}: ${pages.length} páginas · ${result.offers} ofertas${details ? ` · ${details} detalhes` : ""}${failed.size ? ` · erro: ${[...failed].join(", ")}` : ""}`;
 }
 
 async function run() {

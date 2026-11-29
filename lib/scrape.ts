@@ -253,7 +253,7 @@ function slug(value: string) {
 }
 
 export async function olxListings(car: { brand: string; model: string; year: number }) {
-  const query = encodeURIComponent(`${car.brand} ${carFamily(null, car.model)} ${car.year}`);
+  const query = encodeURIComponent(`${car.brand} ${carFamily(null, car.model)}`);
   const html = await getHtml(
     `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${query}`,
   );

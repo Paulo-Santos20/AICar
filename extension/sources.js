@@ -16,10 +16,13 @@ function searchUrls(car) {
   const year = Number(car.year);
   const brand = slug(car.brand);
   const model = slug(family);
-  const query = encodeURIComponent(`${car.brand} ${family} ${year}`);
   return {
     // OLX pagina com `o`; Mobiauto com `page`; Napista não pagina, mas o ano muda o resultado.
-    olx: [1, 2].map((o) => `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${query}&o=${o}`),
+    // Sem o ano na query: a OLX devolve 17 cards na página 1 e zero na 2; o filtro de ano é feito no servidor.
+    olx: [1, 2].map(
+      (o) =>
+        `https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/estado-pe?q=${encodeURIComponent(`${car.brand} ${family}`)}&o=${o}`,
+    ),
     webmotors: [
       `https://www.webmotors.com.br/carros/estado-pe/${brand}/${model}?anoDe=${year - 1}&anoAte=${year + 1}`,
     ],
