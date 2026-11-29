@@ -314,6 +314,34 @@ function detailText(value: unknown, max = 160): string | null {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
 }
 
+/** Vídeo, rede social, marketplace e loja não publicam medição: não sustentam números. */
+const UNTRUSTED_HOSTS = [
+  "youtube.com",
+  "youtu.be",
+  "facebook.com",
+  "instagram.com",
+  "tiktok.com",
+  "mercadolivre.com.br",
+  "mercadolivre.com",
+  "comprecar.com.br",
+  "hondaservopa.com.br",
+  "novostemposvolks.com.br",
+];
+
+function trustedSource(value: unknown): string | null {
+  const text = detailText(value, 240);
+  const url = text?.match(/https?:\/\/[^\s)]+/)?.[0];
+  if (!url) return null;
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return UNTRUSTED_HOSTS.some((bad) => host === bad || host.endsWith(`.${bad}`))
+      ? null
+      : text;
+  } catch {
+    return null;
+  }
+}
+
 function detailList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -334,22 +362,31 @@ export function cleanDetails(input: unknown): CarDetails | null {
   const observacoes = obj("observacoes");
 
   const out: CarDetails = {};
+  const consumoFonte = trustedSource(consumo.fonte);
   const c = {
-    cidade: detailNumber(consumo.cidade, 50),
-    estrada: detailNumber(consumo.estrada, 50),
-    fonte: detailText(consumo.fonte, 240),
+    cidade: consumoFonte ? detailNumber(consumo.cidade, 50) : null,
+    estrada: consumoFonte ? detailNumber(consumo.estrada, 50) : null,
+    fonte: consumoFonte,
   };
   if (c.cidade != null || c.estrada != null) out.consumo = c;
 
   const p = obj("desempenho");
+  const perfFonte = trustedSource(p.fonte);
+  const torque = detailNumber(p.torque, 1500);
   const perf = {
     motor: detailText(p.motor, 80),
-    potencia: detailNumber(p.potencia, 1500),
-    torque: detailNumber(p.torque, 1500),
-    zeroA100: detailNumber(p.zeroA100, 60),
-    velocidadeMax: detailNumber(p.velocidadeMax, 500),
-    peso: detailNumber(p.peso, 6000),
-    fonte: detailText(p.fonte, 240),
+    potencia: perfFonte ? detailNumber(p.potencia, 1500) : null,
+    // Ficha brasileira costuma publicar kgf·m; canonicalizar para Nm.
+    torque:
+      perfFonte && torque != null && torque > 0 && torque < 100
+        ? Math.round(torque * 9.80665 * 10) / 10
+        : perfFonte
+          ? torque
+          : null,
+    zeroA100: perfFonte ? detailNumber(p.zeroA100, 60) : null,
+    velocidadeMax: perfFonte ? detailNumber(p.velocidadeMax, 500) : null,
+    peso: perfFonte ? detailNumber(p.peso, 6000) : null,
+    fonte: perfFonte,
   };
   if (
     perf.motor ||

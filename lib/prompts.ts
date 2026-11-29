@@ -31,8 +31,9 @@ const DETAILS_BLOCK = `{
   }`;
 
 const CAMBIO_RULE = `Se o CARRO for automático, NUNCA use ficha de versão manual (Mec.) como fonte: ignore o resultado e devolva null se não houver fonte do câmbio correto.`;
-const CONSUMO_RULES = `- consumo: km/l com gasolina, cidade e estrada. Use SOMENTE medição oficial Inmetro/PBEV ou teste publicado (Quatro Rodas etc.) com URL. NUNCA use "relatos de proprietários", estimativa ou opinião de fórum como fonte. Sem os dois números com gasolina na fonte, devolva null. ${CAMBIO_RULE} fonte = nome da publicação e a URL literal do resultado.`;
-const DESEMPENHO_RULES = `- desempenho: motor (descrição curta), potencia em cv, torque em Nm, zeroA100 em SEGUNDOS, velocidadeMax em km/h, peso em kg. Se a fonte citar gasolina e etanol, use gasolina. ${CAMBIO_RULE} fonte = nome e URL literal do resultado. null sem número na fonte. Não converta "0 a 100" em km/h nem invente velocidade.`;
+const FONTE_RULE = `Proibido como fonte de número: YouTube, Facebook, Instagram, TikTok, marketplace e página de loja — nesses casos devolva null.`;
+const CONSUMO_RULES = `- consumo: km/l com gasolina, cidade e estrada. Use SOMENTE medição oficial Inmetro/PBEV, fabricante ou teste publicado (Quatro Rodas etc.) com URL. NUNCA use "relatos de proprietários", estimativa ou opinião de fórum como fonte. ${FONTE_RULE} Sem os dois números com gasolina na fonte, devolva null. ${CAMBIO_RULE} fonte = nome da publicação e a URL literal do resultado.`;
+const DESEMPENHO_RULES = `- desempenho: motor (descrição curta), potencia em cv, torque em Nm (se a fonte mostrar kgf·m ou kgm, multiplique por 9,81 e arredonde), zeroA100 em SEGUNDOS, velocidadeMax em km/h, peso em kg. Se a fonte citar gasolina e etanol, use gasolina. ${CAMBIO_RULE} ${FONTE_RULE} fonte = nome e URL literal do resultado. null sem número na fonte. Não converta "0 a 100" em km/h nem invente velocidade.`;
 
 const DETAILS_RULES = `${CONSUMO_RULES}
 ${DESEMPENHO_RULES}

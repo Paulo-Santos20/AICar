@@ -364,7 +364,11 @@ test("pesos aceitos só nos critérios conhecidos e entre 0 e 100", () => {
 
 test("detalhes saneiam números e listas; sem evidência não inventa", () => {
   const d = cleanDetails({
-    consumo: { cidade: "11,9 km/l", estrada: 15.54, fonte: "Inmetro" },
+    consumo: {
+      cidade: "11,9 km/l",
+      estrada: 15.54,
+      fonte: "Inmetro — https://www.gov.br/inmetro/pt-br/assuntos",
+    },
     ipva: { percentual: 4, valor: "R$ 2.135", estado: "SP" },
     manutencao: { revisao: 850, pecas: "média", nota: 6.55 },
     observacoes: { bons: ["econômico", 42, ""] },
@@ -443,6 +447,36 @@ test("desempenho saneia números e mostra 0-100 em segundos", () => {
     consumo: { cidade: 12, fonte: "Inmetro — https://exemplo.com.br/" + "a".repeat(200) },
   });
   assert.equal(longa?.consumo?.fonte?.endsWith("a".repeat(200)), true);
+});
+
+test("fonte de vídeo/loja não sustenta números e torque kgf·m vira Nm", () => {
+  const ruim = cleanDetails({
+    consumo: { cidade: 12, estrada: 15, fonte: "YouTube — https://www.youtube.com/watch?v=x" },
+    desempenho: {
+      motor: "1.5",
+      potencia: 105,
+      torque: 14.9,
+      fonte: "Loja — https://www.facebook.com/loja/videos/x",
+    },
+  });
+  assert.equal(ruim?.consumo, undefined);
+  assert.equal(ruim?.desempenho?.potencia, null);
+  assert.equal(ruim?.desempenho?.torque, null);
+  assert.equal(ruim?.desempenho?.motor, "1.5");
+
+  const bom = cleanDetails({
+    consumo: { cidade: 12, estrada: 15, fonte: "Inmetro — https://media.toyota.com.br/ficha.pdf" },
+    desempenho: { torque: 14.9, fonte: "Carros na Web — https://www.carrosnaweb.com.br/ficha" },
+  });
+  assert.equal(bom?.consumo?.cidade, 12);
+  assert.equal(bom?.desempenho?.torque, 146.1);
+  const prompt = detailsPrompt(
+    { brand: "Toyota", model: "Yaris", year: 2020 },
+    [],
+    "full",
+  );
+  assert.match(prompt, /kgf·m/);
+  assert.match(prompt, /Proibido como fonte de número/);
 });
 
 test("prompt de desempenho não confunde 0-100 com velocidade", () => {
