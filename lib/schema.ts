@@ -142,7 +142,12 @@ export const offers = pgTable("offers", {
   year: integer("year"),
   details: jsonb("details").$type<OfferDetails>(),
   capturedAt: timestamp("captured_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  // Um anúncio grounding pertence a uma ficha só; manual e FIPE ficam fora.
+  uniqueIndex("offers_grounding_url_idx")
+    .on(t.url)
+    .where(sql`${t.kind} = 'grounding' and ${t.url} is not null`),
+]);
 
 export const apiKeys = pgTable(
   "api_keys",

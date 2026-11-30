@@ -1,4 +1,5 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { urlsOwnedElsewhere } from "./collect";
 import { db } from "./db";
 import { brl } from "./format";
 import { recordPriceWatch } from "./priceHistory";
@@ -173,6 +174,12 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
       });
     }
 
+    const owned = await urlsOwnedElsewhere(
+      analysisId,
+      fresh.flatMap((offer) => (offer.url ? [offer.url] : [])),
+    );
+    const newOffers = fresh.filter((offer) => !offer.url || !owned.has(offer.url));
+
     const existing = await db()
       .select({
         id: offersTable.id,
@@ -195,7 +202,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         o.kind === "manual" ||
         (offerMatchesCar(car, o.title, o.title) && !isListingPage(o.url)),
     );
-    const freshUrls = new Set(fresh.map((o) => canonicalUrl(o.url ?? null)).filter(Boolean));
+    const freshUrls = new Set(newOffers.map((o) => canonicalUrl(o.url ?? null)).filter(Boolean));
     const stale = existing.filter((o) => o.kind !== "manual" && !kept.includes(o));
     // Anúncio novo substitui o antigo de mesmo link; os demais ficam (fonte
     // diversa não deve desaparecer só porque a Napista respondeu desta vez).
@@ -208,12 +215,12 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
 
     // Só falha de rede em todas as fontes justifica retry; mercado sem versão
     // compatível é resposta válida (a mediana cai para a FIPE).
-    if (!fresh.length && !kept.length && !sourcesOk) {
+    if (!newOffers.length && !kept.length && !sourcesOk) {
       throw (errors[0] as Error) ?? new Error("nenhum anúncio encontrado nas fontes");
     }
 
     // Sem anúncio novo, mantém o que já havia (não apaga dado bom por falha de site).
-    const medianOffers = [...fresh, ...retained];
+    const medianOffers = [...newOffers, ...retained];
     const auctions = medianOffers.filter((o) => o.auction).length;
     const promos = medianOffers.filter((o) => o.promotion).length;
     const withKm = medianOffers.filter((o) => o.mileageKm != null).length;
@@ -240,7 +247,10 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
             ),
           );
       }
-      if (fresh.length) await tx.insert(offersTable).values(fresh);
+      if (newOffers.length) {
+        // Índice único por URL: corrida entre duas análises não derruba a transação.
+        await tx.insert(offersTable).values(newOffers).onConflictDoNothing();
+      }
       await tx
         .update(analyses)
         .set({
@@ -271,7 +281,7 @@ export async function refreshOnePrice(analysisId: number, retryAttempts = 0) {
         analysisId,
         provider: "precos",
         status: errors.length ? "partial" : "ok",
-        detail: `${fresh.length ? "coleta" : "sem anúncio novo"} · ${fresh.length} anúncio(s) · ${manual.length} manual(is) · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · sites ${sites} · mediana ${brl(marketMedian)}${errors.length ? ` · ${errors.length} fonte(s) fora` : ""}`,
+        detail: `${newOffers.length ? "coleta" : "sem anúncio novo"} · ${newOffers.length} anúncio(s) · ${manual.length} manual(is) · ${withKm} com km · ${auctions} leilão (fora da mediana) · ${promos} promo · sites ${sites} · mediana ${brl(marketMedian)}${errors.length ? ` · ${errors.length} fonte(s) fora` : ""}`,
       });
     });
     return marketMedian;

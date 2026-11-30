@@ -18,6 +18,25 @@ import {
 
 export { ingestSchema };
 
+/**
+ * Um anúncio grounding pertence a uma ficha só. Devolve as URLs que já estão
+ * salvas em outra análise para não duplicar o mesmo link em versões/anos vizinhos.
+ */
+export async function urlsOwnedElsewhere(analysisId: number, urls: string[]) {
+  if (!urls.length) return new Set<string>();
+  const rows = await db()
+    .select({ url: offersTable.url })
+    .from(offersTable)
+    .where(
+      and(
+        ne(offersTable.analysisId, analysisId),
+        eq(offersTable.kind, "grounding"),
+        inArray(offersTable.url, urls),
+      ),
+    );
+  return new Set(rows.flatMap((row) => (row.url ? [row.url] : [])));
+}
+
 /** Token próprio da extensão: não depende de APP_PASSWORD nem de CRON_SECRET. */
 export function collectorAuthorized(request: Request) {
   const token = process.env.COLLECTOR_TOKEN;
@@ -124,6 +143,12 @@ export async function applyCollectedPages(
     });
   }
 
+  const owned = await urlsOwnedElsewhere(
+    analysisId,
+    fresh.flatMap((offer) => (offer.url ? [offer.url] : [])),
+  );
+  const newOffers = fresh.filter((offer) => !offer.url || !owned.has(offer.url));
+
   const existing = await db()
     .select()
     .from(offersTable)
@@ -134,7 +159,7 @@ export async function applyCollectedPages(
   );
   const retained = existing.filter((o) => !removed.includes(o));
   const now = new Date();
-  const all = [...fresh, ...retained];
+  const all = [...newOffers, ...retained];
   const marketMedian = offerMedian(all, row.fipePrice) ?? row.fipePrice;
   const priceWatch = recordPriceWatch(row.meta?.priceWatch, existing, all, marketMedian, now);
   const prior = row.completeness;
@@ -144,7 +169,10 @@ export async function applyCollectedPages(
     if (removed.length) {
       await tx.delete(offersTable).where(inArray(offersTable.id, removed.map((o) => o.id)));
     }
-    if (fresh.length) await tx.insert(offersTable).values(fresh);
+    if (newOffers.length) {
+      // Índice único por URL: corrida entre duas análises não derruba a transação.
+      await tx.insert(offersTable).values(newOffers).onConflictDoNothing();
+    }
     await tx
       .update(analyses)
       .set({
@@ -164,7 +192,7 @@ export async function applyCollectedPages(
       analysisId,
       provider: "extensao",
       status: "ok",
-      detail: `${sources.join("/")} · ${fresh.length} anúncio(s) · ${all.length} na mediana · ${brl(marketMedian)}`,
+      detail: `${sources.join("/")} · ${newOffers.length} anúncio(s) · ${all.length} na mediana · ${brl(marketMedian)}`,
     });
   });
 
@@ -186,7 +214,7 @@ export async function applyCollectedPages(
     "carregados.com.br": 3,
   };
   const detailUrls: string[] = [];
-  for (const offer of fresh) {
+  for (const offer of newOffers) {
     const source = offer.source ?? "";
     if (!offer.url || !DETAIL_SOURCES.includes(source)) continue;
     if ((detailCaps[source] ?? 0) <= 0) continue;
@@ -198,7 +226,7 @@ export async function applyCollectedPages(
   return {
     analysisId,
     sources,
-    offers: fresh.length,
+    offers: newOffers.length,
     total: all.length,
     marketMedian,
     detailUrls,
