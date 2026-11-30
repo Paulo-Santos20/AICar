@@ -60,8 +60,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-dvh flex flex-col">
         <RegisterServiceWorker />
         <QueueTick />
-        <header className="border-b border-rule">
-          <div className="mx-auto flex w-full max-w-6xl items-baseline justify-between gap-3 px-4 py-4 sm:gap-6 sm:px-5">
+        <header className="border-b border-rule pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-baseline justify-between gap-3 px-4 py-4 sm:gap-6 sm:px-5">
             <Link href="/" className="group flex items-baseline gap-2">
               <span className="font-display text-3xl leading-none tracking-tight">
                 CAR<span className="text-accent">AÍ</span>
@@ -70,7 +70,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 laudo veicular
               </span>
             </Link>
-            <nav className="flex items-baseline gap-3 font-mono text-[9px] uppercase tracking-[0.1em] sm:gap-5 sm:text-[10px] sm:tracking-[0.18em]">
+            <nav className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-[9px] uppercase tracking-[0.1em] sm:gap-x-5 sm:text-[10px] sm:tracking-[0.18em]">
               <Link href="/" className="hover:text-accent">
                 fichas
               </Link>

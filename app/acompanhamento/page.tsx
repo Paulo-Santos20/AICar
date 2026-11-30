@@ -482,7 +482,7 @@ export default async function ExecutionPage({
                 <th className="py-2 pr-3 text-right font-normal">latência</th>
                 <th className="py-2 pr-3 text-right font-normal">tent.</th>
                 <th className="py-2 pr-3 font-normal">motivo</th>
-                <th className="py-2 font-normal">quando</th>
+                <th className="py-2 font-normal">data e hora</th>
               </tr>
             </thead>
             <tbody>
@@ -518,7 +518,7 @@ export default async function ExecutionPage({
                   <td className="max-w-[240px] truncate py-2 pr-3 text-ink-2">
                     {run.detail ?? run.errorCode ?? "—"}
                   </td>
-                  <td className="py-2 text-ink-2">{dateBR(run.startedAt)}</td>
+                  <td className="py-2 text-ink-2">{dateTimeBR(run.startedAt)}</td>
                 </tr>
               ))}
             </tbody>
