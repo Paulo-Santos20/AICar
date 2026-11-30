@@ -11,6 +11,24 @@ export const CONSULTA_PAGE_SIZE = 20;
 /** Anúncio com câmbio manual detectado na ficha nunca entra na consulta. */
 export const automaticOfferFilter = sql`lower(coalesce(${offers.details}->>'gearbox', '')) <> 'manual'`;
 
+/**
+ * O mesmo link costuma ser salvo em várias análises (versões/anos vizinhos).
+ * A chave canônica é a URL; anúncio manual sem URL usa o próprio id.
+ */
+const offerKey = sql`coalesce(${offers.url}, 'manual:' || ${offers.id}::text)`;
+
+/** Ids escolhidos: um por anúncio, mantendo a captura mais recente. */
+function dedupedOfferIds(where: SQL) {
+  return sql`(
+    select distinct on (${offerKey}) ${offers.id}
+    from ${offers}
+    inner join ${analyses} on ${offers.analysisId} = ${analyses.id}
+    inner join ${cars} on ${analyses.carId} = ${cars.id}
+    where ${where}
+    order by ${offerKey}, ${offers.capturedAt} desc, ${offers.id} desc
+  )`;
+}
+
 export type ConsultaDetails = OfferDetails;
 
 export type ConsultaRow = {
@@ -145,19 +163,20 @@ export async function queryConsulta(
   offset = 0,
   limit = CONSULTA_PAGE_SIZE,
 ) {
-  const where = and(...(await whereFilters(filters)));
+  const where = and(...(await whereFilters(filters))) ?? sql`true`;
+  const ids = dedupedOfferIds(where);
   const [raw, count] = await Promise.all([
     db()
       .select(selection)
       .from(offers)
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
-      .where(where)
+      .where(and(where, sql`${offers.id} in ${ids}`))
       .orderBy(...orderBy(filters.sort))
       .limit(limit)
       .offset(offset),
     db()
-      .select({ total: sql<number>`count(*)::int` })
+      .select({ total: sql<number>`count(distinct ${offerKey})::int` })
       .from(offers)
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
@@ -176,7 +195,7 @@ export async function consultaMeta() {
   const [saved, carRows, yearRows, extensionRows, sourceRows, sellerRows] = await Promise.all([
     db()
       .select({
-        total: sql<number>`count(*)::int`,
+        total: sql<number>`count(distinct ${offerKey})::int`,
         latest: sql<Date | string | null>`max(${offers.capturedAt})`,
       })
       .from(offers)
@@ -196,24 +215,24 @@ export async function consultaMeta() {
       .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter)),
     extensionCarRows(),
     db()
-      .select({ source: offers.source, n: sql<number>`count(*)::int` })
+      .select({ source: offers.source, n: sql<number>`count(distinct ${offerKey})::int` })
       .from(offers)
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
       .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter))
       .groupBy(offers.source)
-      .orderBy(desc(sql`count(*)`)),
+      .orderBy(desc(sql`count(distinct ${offerKey})`)),
     db()
       .select({
         seller: sql<string>`btrim(${offers.details}->>'seller')`,
-        n: sql<number>`count(*)::int`,
+        n: sql<number>`count(distinct ${offerKey})::int`,
       })
       .from(offers)
       .innerJoin(analyses, eq(offers.analysisId, analyses.id))
       .innerJoin(cars, eq(analyses.carId, cars.id))
       .where(and(ne(offers.kind, "fipe"), automaticCarFilter, automaticOfferFilter, sql`nullif(btrim(${offers.details}->>'seller'), '') is not null`))
       .groupBy(sql`btrim(${offers.details}->>'seller')`)
-      .orderBy(desc(sql`count(*)`)),
+      .orderBy(desc(sql`count(distinct ${offerKey})`)),
   ]);
 
   const seen = new Set<string>();

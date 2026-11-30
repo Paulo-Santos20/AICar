@@ -63,7 +63,6 @@ const VARIANT_TOKENS = ["plus", "cross", "track", "cabine", "pickup", "pick-up",
 /** Palavras que aparecem em qualquer versão e não identificam acabamento. */
 const GENERIC_TOKENS = new Set([
   "hatch",
-  "sed",
   "flex",
   "flexpower",
   "aut",

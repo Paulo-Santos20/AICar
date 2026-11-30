@@ -135,6 +135,17 @@ test("só entra o anúncio da versão pedida; agregador e preço-chamariz fora",
   assert.equal(offerMatchesCar(etios, "Etios X Sedan 1.3 Aut. 2021 usado"), false);
   assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2019 usado"), false);
   assert.equal(offerMatchesCar(etios, "Etios Sedan 1.5 Aut. 2022 usado"), true);
+  // Sedã não é hatch: o mesmo anúncio não pode entrar nas duas versões.
+  const yarisSed = { model: "YARIS XL Plus Con. Sed. 1.5 Flex 16V Aut", year: 2020 };
+  const yarisHatch = { model: "YARIS XL Plus Con. 1.5 Flex 16V 5p Aut.", year: 2021 };
+  assert.equal(
+    offerMatchesCar(yarisSed, "", "Toyota Yaris XL Plus Con. 1.5 Flex 16V 5P AUT 2021"),
+    false,
+  );
+  assert.equal(
+    offerMatchesCar(yarisHatch, "", "Toyota Yaris XL Plus Con. Sed. 1.5 Flex 16V AUT 2021"),
+    false,
+  );
   // "Onix Plus" e "Onix 1.0 Turbo Auto" não são o Onix hatch manual pedido.
   const onixMec = { model: "ONIX HATCH 1.0 12V Flex 5p Mec.", year: 2021 };
   assert.equal(
