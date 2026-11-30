@@ -17,7 +17,7 @@ import {
   type CarCondition,
 } from "./pure";
 import { offerMedian } from "./ranking";
-import { automaticCarFilter } from "./queries";
+import { automaticCarFilter, focusCarFilter } from "./queries";
 import { claimJobs, enqueuePriceRetry, finishJob, sweepPriceQueue } from "./queue";
 import {
   cleanAds,
@@ -308,6 +308,7 @@ export async function runPriceChecks(limit = 3) {
           and (${analyses.lastPriceCheckAt} is null
             or ${analyses.lastPriceCheckAt} < now() - interval '20 hours')`,
         automaticCarFilter,
+        focusCarFilter,
       ),
     )
     .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id)

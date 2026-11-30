@@ -1,7 +1,8 @@
-import { and, desc, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { collectorAuthorized, DETAIL_SOURCES } from "@/lib/collect";
 import { db } from "@/lib/db";
-import { offers } from "@/lib/schema";
+import { focusCarFilter } from "@/lib/queries";
+import { analyses, cars, offers } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
   }
 
   const where = and(
+    focusCarFilter,
     ne(offers.kind, "fipe"),
     inArray(offers.source, DETAIL_SOURCES),
     sql`${offers.url} is not null`,
@@ -38,12 +40,16 @@ export async function GET(request: Request) {
     db()
       .select({ analysisId: offers.analysisId, url: offers.url, source: offers.source })
       .from(offers)
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
       .where(where)
       .orderBy(desc(offers.capturedAt))
       .limit(96),
     db()
       .select({ total: sql<number>`count(*)::int` })
       .from(offers)
+      .innerJoin(analyses, eq(offers.analysisId, analyses.id))
+      .innerJoin(cars, eq(analyses.carId, cars.id))
       .where(where),
   ]);
 

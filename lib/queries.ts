@@ -18,6 +18,17 @@ export type AnalysisRow = typeof analyses.$inferSelect;
 const manualCodes = [...MANUAL_FIPE_CODES].map((code) => sql`${code}`);
 export const automaticCarFilter = sql`(${cars.model} ilike '%aut%' or ${cars.model} ilike '%cvt%') and ${cars.model} not ilike '%mec.%' and ${cars.model} not ilike '%manual%' and coalesce(${cars.fipeCode}, '') not in (${sql.join(manualCodes, sql`, `)})`;
 
+/**
+ * Modelos em decisão: só estes são varridos pela extensão e pelo cron de preço.
+ * HB20 cobre HB20S/HB20X; Onix cobre Onix Plus/Sedan.
+ */
+export const FOCUS_MODELS = ["yaris", "etios", "onix", "hb20", "polo", "fit"] as const;
+
+export const focusCarFilter = sql`(${sql.join(
+  FOCUS_MODELS.map((model) => sql`${cars.model} ilike ${`%${model}%`}`),
+  sql` or `,
+)})`;
+
 export type AnalyzedCar = {
   analysis: AnalysisRow;
   car: CarRow;
@@ -217,7 +228,7 @@ export async function extensionCarRows() {
     .select({ a: analyses, c: cars })
     .from(analyses)
     .innerJoin(cars, eq(analyses.carId, cars.id))
-    .where(and(sql`${analyses.status} in ('complete', 'partial')`, automaticCarFilter))
+    .where(and(sql`${analyses.status} in ('complete', 'partial')`, automaticCarFilter, focusCarFilter))
     .orderBy(sql`${analyses.lastPriceCheckAt} nulls first`, analyses.id);
 }
 
